@@ -1,7 +1,15 @@
-// Pick & Play worker entry point.
+// Card Games Online worker entry point (currently hosts one game: Pick & Play).
 //
-// Routes (see packages/engine/src/protocol.ts):
+// Multi-game layout: every game owns its Durable Object classes (e.g. Room/Lobby for
+// Pick & Play) and its routes. Existing Pick & Play routes are unprefixed (/api/rooms,
+// /api/quickplay, /api/lobby) for compatibility; NEW games must use /api/<gameId>/...
+// (e.g. /api/<gameId>/rooms/:code/ws). GET /api/stats aggregates one entry per game,
+// keyed by the same id as `statsKey` in apps/web/src/games/registry.ts; each game's stats
+// must come from a single cheap call to its own lobby/registry DO (no per-room fan-out).
+//
+// Routes for Pick & Play (see packages/engine/src/protocol.ts):
 //   GET  /                        health text
+//   GET  /api/stats               -> {games: {"pick-and-play": {playersOnline, joinable}}}  (hub page)
 //   POST /api/quickplay           body {playerId, fresh?, numPlayers?} -> {code}  (fresh: always create a new public game)
 //   GET  /api/lobby               -> {joinable, playersOnline}
 //   POST /api/rooms               body {playerId, isPublic, numPlayers} -> {code}
@@ -52,7 +60,7 @@ export default {
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
-    if (path === "/" && req.method === "GET") return new Response("Pick & Play server OK\n", { headers: { "Content-Type": "text/plain", ...cors } });
+    if (path === "/" && req.method === "GET") return new Response("Card Games Online server OK\n", { headers: { "Content-Type": "text/plain", ...cors } });
 
     try {
       if (path === "/api/quickplay" && req.method === "POST") {
@@ -72,6 +80,12 @@ export default {
         }
         const code = await lobby.quickplay(body.playerId, fresh, n, level);
         return json({ code }, 200, cors);
+      }
+
+      if (path === "/api/stats" && req.method === "GET") {
+        // One entry per game; add future games here (each from its own lobby DO).
+        const pnp = await env.LOBBY.get(env.LOBBY.idFromName("lobby")).stats();
+        return json({ games: { "pick-and-play": pnp } }, 200, { ...cors, "Cache-Control": "no-store" });
       }
 
       if (path === "/api/lobby" && req.method === "GET") {

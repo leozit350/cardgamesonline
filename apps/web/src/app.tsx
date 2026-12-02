@@ -1,30 +1,57 @@
-import type { BotLevel } from "@pnp/engine";
-import { DEFAULT_PLAYERS, isPlayerCount } from "@pnp/engine";
 import { useEffect, useState } from "preact/hooks";
-import { Home } from "./ui/Home";
-import { RoomPage } from "./ui/RoomPage";
-import { SoloPage } from "./ui/SoloPage";
+import type { ComponentType } from "preact";
+import { findGame } from "./games/registry";
+import { Hub } from "./hub/Hub";
+import type { GameEntry, GameProps } from "./hub/types";
+
+const SITE = "Card Games Online";
+
+/** Old (pre-hub) links: #/room/CODE and #/solo?... now live under the Pick & Play game. */
+function canonical(hash: string): string {
+  const m = hash.match(/^#\/(room|solo)(\/[^?]*)?(\?.*)?$/);
+  return m ? `#/pick-and-play/${m[1]}${m[2] ?? ""}${m[3] ?? ""}` : hash || "#/";
+}
 
 function useHash(): string {
-  const [h, setH] = useState(location.hash || "#/");
+  const read = () => {
+    const h = location.hash, c = canonical(h);
+    if (c !== (h || "#/")) location.replace(c); // replace so Back doesn't bounce into the old link
+    return c;
+  };
+  const [h, setH] = useState(read);
   useEffect(() => {
-    const f = () => setH(location.hash || "#/");
+    const f = () => setH(read());
     window.addEventListener("hashchange", f);
     return () => window.removeEventListener("hashchange", f);
   }, []);
   return h;
 }
 
+/** Loads a game's chunk on demand and renders it. */
+function GameHost({ game, path, query }: { game: GameEntry } & GameProps) {
+  const [Comp, setComp] = useState<ComponentType<GameProps> | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let dead = false;
+    setComp(null); setFailed(false);
+    game.load().then((m) => { if (!dead) setComp(() => m.default); }, () => { if (!dead) setFailed(true); });
+    return () => { dead = true; };
+  }, [game]);
+  if (Comp) return <Comp path={path} query={query} />;
+  return (
+    <main class="screen center">
+      <p class="muted">{failed ? "Could not load the game. Check your connection and reload." : "Loading…"}</p>
+      <a class="btn ghost" href="#/">All games</a>
+    </main>
+  );
+}
+
 export function App() {
   const hash = useHash();
   const [path, query = ""] = hash.replace(/^#/, "").split("?");
   const parts = path.split("/").filter(Boolean);
-  if (parts[0] === "room" && parts[1]) return <RoomPage key={parts[1].toUpperCase()} code={parts[1].toUpperCase()} />;
-  if (parts[0] === "solo") {
-    const q = new URLSearchParams(query);
-    const n = Number(q.get("n"));
-    const lv = (q.get("level") as BotLevel) || "normal";
-    return <SoloPage key={hash} n={isPlayerCount(n) ? n : DEFAULT_PLAYERS} level={lv} />;
-  }
-  return <Home />;
+  const game = findGame(parts[0]);
+  useEffect(() => { document.title = game ? `${game.name} — ${SITE}` : SITE; }, [game]);
+  if (game) return <GameHost game={game} path={parts.slice(1)} query={new URLSearchParams(query)} />;
+  return <Hub />;
 }

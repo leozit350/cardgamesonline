@@ -1,22 +1,66 @@
-# Pick & Play — design
+# Card Games Online — design
 
-Pick & Play is a web card game for 3–5 players with online multiplayer, quick play
-with drop-in/drop-out bots, and a solo mode against bots. (It is an unofficial
-re-implementation of the rules of the card game *Scout*; that name appears only in
-the README/about credit. Everywhere else — UI, code, comments — it is "Pick & Play".)
-All art is original: no logos, artwork, colours or card layout from the original game.
+Card Games Online is a small hub of browser card games. Each game has an online mode
+(WebSocket rooms on Cloudflare Durable Objects), and where it makes sense quick play with
+drop-in/drop-out bots and a solo mode against bots in the browser. The web client is a static
+Vite + Preact site on GitHub Pages; the server is one Cloudflare Worker. All art is original.
+
+Games so far: **Pick & Play** (3 to 5 players; 2 via a variant). It is an unofficial
+re-implementation of the rules of the card game *Scout*; that name appears only in the
+README and the Pick & Play footer credit. Everywhere else (UI, code, comments) it is
+"Pick & Play". The rest of this document is mostly about Pick & Play; "Adding a new game"
+describes the hub structure.
 
 ## Repository layout
 
 ```
-packages/engine   pure TypeScript rules engine + bots + protocol types (no DOM, no Node APIs)
-apps/worker       Cloudflare Worker + Durable Objects (Room, Lobby), WebSockets
-apps/web          Vite + Preact static client, deployed to GitHub Pages
-docs/             this file
+packages/engine      Pick & Play: pure TypeScript rules engine + bots + protocol types (no DOM, no Node APIs)
+packages/<game>-engine   (future games) same idea, one package per game
+apps/worker          Cloudflare Worker + Durable Objects (Pick & Play: Room, Lobby), WebSockets
+apps/web             Vite + Preact static client (hub + all games), deployed to GitHub Pages
+  src/hub/             hub page (game grid, live badges), registry types
+  src/games/registry.ts  the list of games: one GameEntry per game
+  src/games/<id>/      everything specific to one game (UI, controllers, anim, CSS), lazy-loaded
+  src/shared/          generic helpers: net (api, reconnecting WebSocket), storage, playerId, nav, Seg, base.css
+docs/                this file
 ```
 
 Contracts: `packages/engine/src/types.ts` (game) and `packages/engine/src/protocol.ts`
 (network). Do not change them without a strong reason; if you must, say so in your report.
+
+## Routing and hub
+
+Hash routing (Pages needs no rewrites). `#/` is the hub. `#/<gameId>/...` is handed to the game
+named in `apps/web/src/games/registry.ts`: `app.tsx` finds the `GameEntry`, calls its `load()`
+(a dynamic `import()`, so every game is its own chunk and the hub stays small) and renders the
+module's default export with `{ path, query }` (the segments after the game id). The game owns
+its sub-routes. Pick & Play: `#/pick-and-play`, `#/pick-and-play/room/CODE`,
+`#/pick-and-play/solo?n=3&level=normal`. Legacy `#/room/CODE` and `#/solo...` are redirected
+(`location.replace`) to the Pick & Play URLs. `document.title` is "Card Games Online" on the hub
+and "<Game> — Card Games Online" in a game.
+
+The hub shows one card per entry: name, tagline, player range (built from the game's own
+constants), a thumbnail component, and a live badge ("N playing now" / "Be the first to play")
+from `GET /api/stats` (fetched on load and every 10 s while the tab is visible; the badge is
+hidden if the request fails or the game's key is missing). Footer: AI disclosure and GitHub link only.
+
+## Adding a new game
+
+1. **Engine:** `packages/<game>-engine` (workspace package `@<scope>/<game>-engine`): pure rules,
+   bots, protocol types, with its own tests (`npm test` should run them: add it to the root `test` script).
+2. **Web:** `apps/web/src/games/<id>/` with `index.tsx` whose default export is a component taking
+   `{ path: string[]; query: URLSearchParams }` (it does its own sub-routing and `import "./style.css"`),
+   a light `Thumb.tsx` for the hub card, a `routes.ts` for hash helpers. All links must start with
+   `#/<id>`. Use `../../shared/*` (net, playerId, storage, Seg, nav, hooks); do not import from other games.
+3. **Registry:** add one `GameEntry` (`id`, `name`, `tagline`, `players`, `route`, `Thumb`,
+   `statsKey`, `load: () => import("./<id>")`) to `apps/web/src/games/registry.ts`.
+4. **Worker:** the game gets its own Durable Object classes (declare them in `wrangler.toml`
+   with a migration, export them from `src/index.ts`, add them to `Env`) and routes under
+   `/api/<id>/...` (HTTP and `/api/<id>/rooms/:code/ws`). Expose live numbers from a cheap lobby/registry DO
+   method and add its entry to `GET /api/stats` in `src/index.ts` as `games["<id>"] = { playersOnline, joinable }`.
+   Pick & Play keeps its original unprefixed routes for compatibility.
+5. **Tests and docs:** engine tests, extend `apps/worker/scripts/smoke.mjs` (or add a smoke script)
+   for the new routes, add a README section for the game (with any credits), and keep the AI disclosure.
 
 ## Rules (authoritative for the engine)
 
@@ -142,6 +186,10 @@ Bot design guidance:
 
 ## Server (Cloudflare Worker, free plan)
 
+- Multi-game rule: each game has its own Durable Object classes and `/api/<gameId>/...` routes
+  (Pick & Play's `/api/quickplay`, `/api/lobby`, `/api/rooms...` predate this and stay as is);
+  `GET /api/stats` returns `{ games: { "<id>": { playersOnline, joinable } } }`, built from each
+  game's lobby DO in one call each (Pick & Play: `Lobby.stats()`, no per-room calls).
 - `Lobby` Durable Object (single instance, `idFromName("lobby")`): tracks public rooms
   and their seat availability. Rooms report to it on change. `/api/quickplay` asks the lobby
   for a public room that is either in "lobby" status with an open seat or "playing" with a
@@ -173,8 +221,9 @@ Bot design guidance:
 
 - `VITE_SERVER_URL` env var for the worker base URL (default `http://localhost:8787`).
   Vite `base` must be configurable (`VITE_BASE`, default `/`) because Pages serves under `/<repo>/`.
-- Hash-based routing (`#/`, `#/room/CODE`, `#/solo`) so Pages needs no rewrites.
-- Screens: Home (name entry, Quick Play, Create private room, Join by code, Play solo vs bots,
+- Hash-based routing, see "Routing and hub". Pick & Play lives under `#/pick-and-play`.
+- `GET /api/stats` (worker) aggregates per-game live stats for the hub; `/api/lobby` still works.
+- Pick & Play screens: Home (name entry, Quick Play, Create private room, Join by code, Play solo vs bots,
   How to play), Room lobby (seats, bot fill, share link, host controls), Game table, Round
   results, Game over.
 - **Solo mode** runs the engine + bots entirely in the browser (no server).

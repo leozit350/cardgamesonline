@@ -1,10 +1,11 @@
 import { SUPPORTED_PLAYER_COUNTS } from "@pnp/engine";
-import { useRerender } from "./hooks";
+import { useRerender } from "../../../shared/hooks";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { OnlineGame } from "../game/online";
-import { getPlayerId } from "../net";
+import { getPlayerId } from "../../../shared/playerId";
 import { Table } from "./Table";
-import { go } from "./Home";
+import { go } from "../../../shared/nav";
+import { HOME, roomHash } from "../routes";
 import { Wordmark } from "./Card";
 
 export function RoomPage({ code }: { code: string }) {
@@ -16,12 +17,12 @@ export function RoomPage({ code }: { code: string }) {
   useEffect(() => { (window as unknown as { __pnp?: unknown }).__pnp = g; return () => g.dispose(); }, [g]);
   const [copied, setCopied] = useState(false);
 
-  const leave = () => { g.stand(); go("#/"); };
+  const leave = () => { g.stand(); go(HOME); };
   const room = g.room;
   const inGame = g.view !== null || g.queue.length > 0 || (room && room.status !== "lobby" && g.mySeat !== null);
   if (inGame) return <Table ctrl={g} onLeave={leave} />;
 
-  const link = location.href;
+  const link = location.origin + location.pathname + roomHash(code);
   const copy = async () => {
     try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* ignore */ }
   };

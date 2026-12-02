@@ -1,11 +1,11 @@
-import { useRerender } from "./hooks";
+import { useRerender } from "../../../shared/hooks";
 import { PLAYER_COUNT_RULES, beats, classifyShow, topValue, type Action, type GameEvent, type HeldCard, type PlayerView, type SeatView } from "@pnp/engine";
 import type { CSSProperties } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { cancelFlip, flyBack, flipStack, prefersReducedMotion, runEvents, snapshot, snapshotCards, type OldCard } from "../anim";
 import type { GameController } from "../game/controller";
 import type { OnlineGame } from "../game/online";
-import { lsGet, lsSet } from "../storage";
+import { lsGet, lsSet } from "../../../shared/storage";
 import { CardBack, CardFace, Wordmark, cardLabel } from "./Card";
 import { Chat } from "./Chat";
 import { Icon } from "./Icons";

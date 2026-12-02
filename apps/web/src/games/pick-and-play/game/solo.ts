@@ -3,7 +3,7 @@ import {
   applyAction, botDelayMs, chooseBotAction, createGame, startNextRound, viewFor,
   type Action, type BotLevel, type GameEvent, type GameState, type PlayerView, type SeatInfo,
 } from "@pnp/engine";
-import { getName } from "../net";
+import { getName } from "../../../shared/playerId";
 import { Emitter, type GameController, type Update } from "./controller";
 
 const BOT_NAMES = ["Pip", "Juno", "Moss", "Clove", "Fig", "Wren", "Sol", "Tansy"];

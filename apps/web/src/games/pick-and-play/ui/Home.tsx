@@ -2,21 +2,13 @@ import { DEFAULT_PLAYERS, MAX_PLAYERS, MIN_PLAYERS, SUPPORTED_PLAYER_COUNTS } fr
 import type { PlayerCount } from "@pnp/engine";
 import type { BotLevel } from "@pnp/engine";
 import { useEffect, useState } from "preact/hooks";
-import { createRoom, getLobbyStats, getName, quickPlay, quickStartNew, setName } from "../net";
+import { Seg } from "../../../shared/Seg";
+import { go } from "../../../shared/nav";
+import { getName, setName } from "../../../shared/playerId";
+import { createRoom, getLobbyStats, quickPlay, quickStartNew } from "../api";
+import { roomHash, soloHash } from "../routes";
 import { Wordmark } from "./Card";
 import { HowTo } from "./HowTo";
-
-export const go = (hash: string) => { location.hash = hash; };
-
-function Seg<T extends string | number>({ value, options, onChange, label }: { value: T; options: { v: T; t: string }[]; onChange: (v: T) => void; label: string }) {
-  return (
-    <div class="seg" role="radiogroup" aria-label={label}>
-      {options.map((o) => (
-        <button key={String(o.v)} type="button" role="radio" aria-checked={o.v === value} class={o.v === value ? "on" : ""} onClick={() => onChange(o.v)}>{o.t}</button>
-      ))}
-    </div>
-  );
-}
 
 const PLAYER_OPTIONS = SUPPORTED_PLAYER_COUNTS.map((v) => ({ v, t: String(v) }));
 
@@ -46,13 +38,14 @@ export function Home() {
   const commitName = () => { const n = name.trim() || "Guest"; setNameState(n); setName(n); };
   const run = async (f: () => Promise<{ code: string }>) => {
     commitName(); setBusy(true); setErr("");
-    try { const r = await f(); go(`#/room/${r.code}`); }
+    try { const r = await f(); go(roomHash(r.code)); }
     catch (e) { setErr(e instanceof Error && e.message !== "Failed to fetch" ? e.message : "Could not reach the game server. Try solo mode, or check your connection."); }
     finally { setBusy(false); }
   };
 
   return (
     <main class="screen home">
+      <a class="back-link" href="#/">← All games</a>
       <div class="hero">
         <Wordmark height={64} />
         <p class="tag">A quick card game for {MIN_PLAYERS} to {MAX_PLAYERS} players. Play online with friends or drop in with bots.</p>
@@ -89,7 +82,7 @@ export function Home() {
           <div class="row"><span>Players</span><Seg label="Number of players" value={np} onChange={setNp} options={PLAYER_OPTIONS} /></div>
           <div class="row"><span>Visibility</span><Seg label="Visibility" value={pub ? "public" : "private"} onChange={(x) => setPub(x === "public")} options={[{ v: "private", t: "Private" }, { v: "public", t: "Public" }]} /></div>
           <button class="btn" disabled={busy} onClick={() => run(() => createRoom(pub, np))}>Create room</button>
-          <form class="join" onSubmit={(e) => { e.preventDefault(); const c = code.trim().toUpperCase(); if (c) go(`#/room/${c}`); }}>
+          <form class="join" onSubmit={(e) => { e.preventDefault(); const c = code.trim().toUpperCase(); if (c) go(roomHash(c)); }}>
             <input value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value.toUpperCase())} placeholder="Room code" maxLength={8} aria-label="Room code" />
             <button class="btn" type="submit" disabled={!code.trim()}>Join</button>
           </form>
@@ -99,7 +92,7 @@ export function Home() {
           <h2>Play solo</h2>
           <div class="row"><span>Players</span><Seg label="Number of players (solo)" value={soloN} onChange={setSoloN} options={PLAYER_OPTIONS} /></div>
           <div class="row"><span>Bots</span><Seg<BotLevel> label="Bot level" value={level} onChange={setLevel} options={[{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }]} /></div>
-          <button class="btn" onClick={() => { commitName(); go(`#/solo?n=${soloN}&level=${level}`); }}>Start solo game</button>
+          <button class="btn" onClick={() => { commitName(); go(soloHash(soloN, level)); }}>Start solo game</button>
           <p class="hint">Runs right in your browser, no server needed.</p>
         </section>
       </div>

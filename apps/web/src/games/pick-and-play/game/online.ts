@@ -1,6 +1,7 @@
 import type { BotLevel, PlayerCount } from "@pnp/engine";
-import type { Action, PlayerView, RoomInfo, SeatInfo, ServerMsg } from "@pnp/engine";
-import { Connection, getPlayerId } from "../net";
+import type { Action, ClientMsg, PlayerView, RoomInfo, SeatInfo, ServerMsg } from "@pnp/engine";
+import { Connection } from "../../../shared/net";
+import { getName, getPlayerId } from "../../../shared/playerId";
 import { Emitter, type ChatLine, type GameController, type Update } from "./controller";
 
 export class OnlineGame extends Emitter implements GameController {
@@ -18,14 +19,14 @@ export class OnlineGame extends Emitter implements GameController {
   canReclaim = false;
   /** When the last room message arrived (afkInMs is relative to it). */
   roomAt = 0;
-  private conn: Connection;
+  private conn: Connection<ServerMsg, ClientMsg>;
   /** A flipHand that bounced off a stale version (bots decide during the flip phase): resent once. */
   private lastFlip: Action | null = null;
   private retryFlip = false;
 
   constructor(public code: string) {
     super();
-    this.conn = new Connection(code, (m) => this.onMsg(m), (s) => {
+    this.conn = new Connection<ServerMsg, ClientMsg>(`/api/rooms/${encodeURIComponent(code)}/ws`, () => ({ t: "hello", playerId: getPlayerId(), name: getName() }), (m) => this.onMsg(m), (s) => {
       this.connected = s === "open";
       this.emit();
     });

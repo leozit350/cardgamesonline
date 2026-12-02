@@ -1,19 +1,25 @@
-# Pick & Play
+# Card Games Online
 
 **Play now: https://leozit350.github.io/cardgamesonline/**
 
-A web card game for 2–5 players. Build the strongest run or set from cards you can't
-reorder, or grab a card from someone else's show to improve your hand. You can play
-online with friends, use quick play and drop into a game in progress (you take over a
-bot's seat), or play solo against bots in your browser.
+A small hub of card games you can play in your browser. The home page lists the games, with
+how many people are playing each right now; pick one and play online with friends, drop into a
+public game, or play solo against bots. More games will be added over time; each one is a
+self-contained module (see [docs/DESIGN.md](docs/DESIGN.md), "Adding a new game").
+
+> **AI disclosure:** This repository is AI generated. AI coding tools were used extensively to design and build it.
+
+## Games
+
+### Pick & Play (2–5 players)
+
+A quick card game. Build the strongest run or set from cards you can't reorder, or grab a card
+from someone else's show to improve your hand. Play online with friends, use quick play and
+drop into a game in progress (you take over a bot's seat), or play solo against bots.
 
 > Pick & Play is an unofficial fan re-implementation of the rules of the card game
 > **SCOUT** (designed by Kei Kajino, published by Oink Games). It is not affiliated with or
 > endorsed by them. All art, names and visual design in this project are original.
-
-> **AI disclosure:** This repository is AI generated. AI coding tools were used extensively to design and build it.
-
-## Features
 
 - Online rooms (public or private, shareable code) over WebSockets
 - Quick play: join a game already in progress and take over a bot's seat. When a player
@@ -27,10 +33,13 @@ bot's seat), or play solo against bots in your browser.
 
 | Path | What |
 | --- | --- |
-| `packages/engine` | Rules engine, bots, shared protocol types (pure TypeScript) |
-| `apps/worker` | Cloudflare Worker + Durable Objects (rooms, quick-play lobby) |
+| `packages/engine` | Pick & Play rules engine, bots, shared protocol types (pure TypeScript) |
+| `apps/worker` | Cloudflare Worker + Durable Objects (Pick & Play rooms and quick-play lobby, `/api/stats`) |
 | `apps/web` | Vite + Preact client, deployed to GitHub Pages |
-| `docs/DESIGN.md` | Rules and architecture |
+| `apps/web/src/hub` | Hub page and game registry types |
+| `apps/web/src/games/<id>` | One folder per game (Pick & Play: `pick-and-play`), lazy-loaded; listed in `games/registry.ts` |
+| `apps/web/src/shared` | Helpers shared by all games (network, storage, player id, common UI) |
+| `docs/DESIGN.md` | Architecture, Pick & Play rules, and how to add a game |
 
 ## Development
 

@@ -1,4 +1,4 @@
-import { useRerender } from "./hooks";
+import { useRerender } from "../../../shared/hooks";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { OnlineGame } from "../game/online";
 import type { GameController } from "../game/controller";
