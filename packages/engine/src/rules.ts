@@ -81,11 +81,12 @@ export function enumeratePlayActions(
   active: ActiveShow | null,
   seat: number,
   scoutShowAvailable: boolean,
+  canScout = true,
 ): Action[] {
   const out: Action[] = [];
   const cur = active && active.cards.length > 0 ? active.cards : null;
   for (const [start, end] of legalShowRanges(hand, cur)) out.push({ type: "show", start, end });
-  if (active && canScoutFrom(active, seat)) {
+  if (canScout && active && canScoutFrom(active, seat)) {
     for (const fromEnd of ["left", "right"] as const) {
       const remaining = showAfterScout(active, fromEnd);
       const rem = remaining.length > 0 ? remaining : null;

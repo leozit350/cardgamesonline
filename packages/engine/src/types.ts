@@ -40,7 +40,10 @@ export interface PlayerState {
   handPublic: boolean[];
   captured: number; // cards taken by beating shows (1 pt each)
   scoutTokens: number; // tokens received when others scouted from your show (1 pt each)
-  scoutShowAvailable: boolean; // the once-per-round Scout & Show option
+  scoutShowAvailable: boolean; // Scout & Show still usable this round (scoutShowUses > 0)
+  scoutShowUses: number; // remaining Scout & Show uses this round (1 for 3-5 players, 0 for 2)
+  /** Remaining scout chips. Only meaningful when the variant limits scouting (2 players); 0 otherwise. */
+  scoutChips: number;
   flipDecided: boolean; // during "flip" phase
   roundScores: number[]; // score of each finished round
 }
@@ -120,7 +123,7 @@ export type GameEvent =
       ender: number;
       reason: "emptyHand" | "unbeaten";
       scores: number[]; // this round's scores per seat
-      breakdown: { captured: number; tokens: number; handPenalty: number }[];
+      breakdown: { captured: number; tokens: number; handPenalty: number; chips: number }[];
     }
   | { type: "gameOver"; totals: number[]; winners: number[] };
 
@@ -145,6 +148,8 @@ export interface SeatView {
   captured: number;
   scoutTokens: number;
   scoutShowAvailable: boolean;
+  scoutShowUses: number;
+  scoutChips: number; // unspent scout chips (limited-scout variant only; scores 1 each at round end)
   flipDecided: boolean;
   roundScores: number[];
   total: number;
@@ -153,6 +158,9 @@ export interface SeatView {
 export interface PlayerView {
   viewer: number | null; // null for spectators
   numPlayers: number;
+  /** True in the 2-player variant: scouting costs chips (see SeatView.scoutChips), scouting gives the
+   * show owner no token, and the same player keeps moving until they Show. */
+  limitedScouts: boolean;
   round: number;
   totalRounds: number;
   phase: Phase;
