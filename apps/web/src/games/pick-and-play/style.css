@@ -183,6 +183,11 @@ table.score td .badge { margin-left: 6px; }
 .flip-zone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; margin: 6px 0; border: 3px dashed #ffd166; border-radius: 14px; background: rgba(255,209,102,.18); color: #fff; font-size: 1.15rem; text-align: center; user-select: none; }
 .flip-zone small { font-size: .72rem; opacity: .85; }
 .flip-zone.on { background: rgba(255,209,102,.5); }
+/* Sit lower than the show (toward the hand) but off to the side, so a straight drag from the show down to the hand misses it. */
+.flip-zone { position: relative; z-index: 5; transform: translateY(70%); margin-left: 28px; background: #2f5a45; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+.flip-zone.on { background: #8a7433; }
+.zone-spacer { margin-right: 28px; }
+@media (max-width: 760px) { .flip-zone { margin-left: 22px; } .zone-spacer { margin-right: 22px; } }
 @media (max-width: 760px) { .flip-zone, .zone-spacer { flex-basis: 74px; } .flip-zone { font-size: 1rem; } .show-row { gap: 6px; } }
 .presence { position: fixed; left: 0; right: 0; top: 46px; z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; padding: 0 8px; }
 .pbanner { pointer-events: auto; background: var(--panel); color: var(--ink); border: 2px solid var(--line); border-radius: 12px; padding: 6px 12px; font-weight: 700; box-shadow: var(--shadow); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; }
