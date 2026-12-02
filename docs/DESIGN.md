@@ -24,7 +24,7 @@ Contracts: `packages/engine/src/types.ts` (game) and `packages/engine/src/protoc
 (`{a,b}`, a<b). Each card shows two values, one at each end; whichever is at the top
 is the card's value. "Flipping" a card rotates it 180°, swapping which value is on top.
 
-**Setup by player count.**
+**Setup by player count** (all player-count rules live in `packages/engine/src/playerCounts.ts`; a 2-player variant can be added there later).
 - 3 players: remove every card containing a 10 → 36 cards, 12 each.
 - 4 players: remove only the 9/10 card → 44 cards, 11 each.
 - 5 players: all 45 cards, 9 each.
@@ -114,7 +114,10 @@ Bot design guidance:
 - `easy`: picks among the top few options with randomness, sometimes suboptimal.
   `normal`: greedy best by heuristic. `hard`: heuristic + small lookahead or
   sampling opponents' hidden hands (consistent with public info) to estimate whether
-  the show survives. Must return within ~50 ms for a normal hand.
+  the show survives.
+- **CPU budget:** the Cloudflare free plan allows ~10 ms CPU per request, so server-side
+  bots use `normal` (median ~0.1 ms, worst ~7 ms per decision). `hard` (median ~7 ms,
+  worst ~60 ms) is offered only in solo mode, which runs in the browser.
 
 ## Server (Cloudflare Worker, free plan)
 

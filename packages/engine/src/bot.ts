@@ -1,6 +1,8 @@
-import type { Action, ActiveShow, Card, HeldCard, PlayerView, ShowKind } from "./types";
+import type { Action, ActiveShow, Card, GameState, HeldCard, PlayerView, ShowKind } from "./types";
 import { topValue } from "./types";
 import { deckFor } from "./deck";
+import { applyAction } from "./game";
+import { viewFor } from "./view";
 import { classifyShow, canScoutFrom, handAfterScout, legalShowRanges, showAfterScout } from "./rules";
 
 export type BotLevel = "easy" | "normal" | "hard";
@@ -62,7 +64,7 @@ function heuristicPBeat(n: number) {
   };
 }
 
-const TUNE = { scale: 1, blend: 0.3 }; // tuned: pure sampling over-estimates beat risk; blend with the heuristic
+const TUNE = { scale: 1, blend: 0.3, worlds: 24, lookWorlds: 6, topK: 4, depth: 2, wLook: 0.7, budget: 60 }; // tuned: pure sampling over-estimates beat risk; blend with the heuristic
 // ------------------------------------------------------------ opponent sampling (hard)
 
 interface SampleCaps {
@@ -101,33 +103,42 @@ function capsBeat(caps: SampleCaps, len: number, kind: ShowKind, minTop: number)
   return caps.setMin[len] > minTop;
 }
 
-function sampledPBeat(
-  heur: (cards: HeldCard[]) => number,
-  view: PlayerView, seat: number, hand: HeldCard[], active: ActiveShow | null, rng: () => number, samples: number) {
+/** Sample full-table worlds (hands per seat, own seat real) consistent with public information. */
+function sampleWorlds(view: PlayerView, seat: number, hand: HeldCard[], active: ActiveShow | null, rng: () => number, count: number): HeldCard[][][] {
   const n = view.numPlayers;
   const used = new Set<number>(hand.map((h) => h.card.id));
   if (active) for (const h of active.cards) used.add(h.card.id);
   for (const s of view.seats) if (s.seat !== seat && s.opponentSlots) for (const sl of s.opponentSlots) if (sl.known) used.add(sl.known.card.id);
   const pool: Card[] = deckFor(n).filter((c) => !used.has(c.id));
-  const capsList: SampleCaps[] = [];
-  for (let t = 0; t < samples; t++) {
+  const worlds: HeldCard[][][] = [];
+  for (let t = 0; t < count; t++) {
     const p = pool.slice();
     const hands: HeldCard[][] = [];
     for (const s of view.seats) {
-      if (s.seat === seat || !s.opponentSlots) continue;
-      const h: HeldCard[] = s.opponentSlots.map((sl) => {
-        if (sl.known) return sl.known;
-        if (p.length === 0) return { card: { id: -1, a: 1, b: 2 }, flipped: false };
-        const idx = Math.floor(rng() * p.length);
-        const card = p[idx];
-        p[idx] = p[p.length - 1];
-        p.pop();
-        return { card, flipped: rng() < 0.5 };
-      });
-      hands.push(h);
+      if (s.seat === seat || !s.opponentSlots) {
+        hands.push(hand);
+        continue;
+      }
+      hands.push(
+        s.opponentSlots.map((sl) => {
+          if (sl.known) return sl.known;
+          if (p.length === 0) return { card: { id: -1 - s.seat, a: 1, b: 2 }, flipped: false };
+          const idx = Math.floor(rng() * p.length);
+          const card = p[idx];
+          p[idx] = p[p.length - 1];
+          p.pop();
+          return { card, flipped: rng() < 0.5 };
+        }),
+      );
     }
-    capsList.push(capsOf(hands));
+    worlds.push(hands);
   }
+  return worlds;
+}
+
+function sampledPBeat(heur: (cards: HeldCard[]) => number, worlds: HeldCard[][][], seat: number) {
+  const samples = worlds.length;
+  const capsList: SampleCaps[] = worlds.map((w) => capsOf(w.filter((_, i) => i !== seat)));
   const cache = new Map<string, number>();
   return (cards: HeldCard[]): number => {
     const kind = classifyShow(cards) ?? "set";
@@ -259,13 +270,26 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
   }
   if (view.phase !== "play" || view.turn !== seat) throw new Error("not this bot's turn");
 
-  const pBeat =
-    level === "hard"
-      ? sampledPBeat(heuristicPBeat(n), view, seat, hand, view.active, rng, 24)
-      : heuristicPBeat(n);
+  const hard = level === "hard";
+  const worlds = hard ? sampleWorlds(view, seat, hand, view.active, rng, TUNE.worlds) : [];
+  const pBeat = hard ? sampledPBeat(heuristicPBeat(n), worlds, seat) : heuristicPBeat(n);
   const ctx = mkCtx(view, seat, hand, pBeat);
   const opts = buildOptions(ctx, me.scoutShowAvailable);
   if (opts.length === 0) throw new Error("no legal action");
+  if (hard && opts.length > 1) {
+    const order = opts.map((_, i) => i).sort((x, y) => opts[y].score - opts[x].score).slice(0, TUNE.topK);
+    const look = lookaheadScores(view, seat, ctx, order.map((i) => opts[i].action), worlds.slice(0, TUNE.lookWorlds), rng);
+    let best = order[0];
+    let bs = -Infinity;
+    order.forEach((i, k) => {
+      const sc = (1 - TUNE.wLook) * opts[i].score + TUNE.wLook * look[k];
+      if (sc > bs) {
+        bs = sc;
+        best = i;
+      }
+    });
+    return opts[best].action;
+  }
   const idx = pickIndex(
     opts.map((o) => o.score),
     level,
@@ -287,4 +311,73 @@ function mkCtx(view: PlayerView, seat: number, hand: HeldCard[], pBeat: (c: Held
     oppSizes,
     pBeat,
   };
+}
+
+// ------------------------------------------------------------ 1-ply lookahead (hard)
+
+function lookaheadScores(
+  view: PlayerView,
+  seat: number,
+  ctx: Ctx,
+  actions: Action[],
+  worlds: HeldCard[][][],
+  rng: () => number,
+): number[] {
+  const n = view.numPlayers;
+  const totalsSum = new Array<number>(actions.length).fill(0);
+  let simCalls = 0;
+  let done = 0;
+  for (const hands of worlds) {
+    if (done >= 2 && simCalls > TUNE.budget) break; // deterministic work cap keeps decisions fast
+    done++;
+    const state: GameState = {
+      config: { numPlayers: n as GameState["config"]["numPlayers"], seed: 0 },
+      round: view.round,
+      totalRounds: view.totalRounds,
+      phase: "play",
+      startSeat: view.startSeat,
+      turn: seat,
+      active: view.active,
+      players: view.seats.map((s, i) => ({
+        hand: hands[i],
+        handPublic: s.seat === seat ? hands[i].map(() => false) : s.opponentSlots!.map((sl) => sl.known !== null),
+        captured: s.captured,
+        scoutTokens: s.scoutTokens,
+        scoutShowAvailable: s.scoutShowAvailable,
+        flipDecided: true,
+        roundScores: s.roundScores,
+      })),
+      rngState: 0,
+      roundEnder: null,
+      version: view.version,
+    };
+    actions.forEach((a, k) => {
+      let st: GameState;
+      try {
+        st = applyAction(state, seat, a).state;
+      } catch {
+        totalsSum[k] -= 50;
+        return;
+      }
+      let myTurns = 0;
+      let guard = 0;
+      while (st.phase === "play" && guard++ < 400) {
+        if (st.turn === seat && myTurns++ >= TUNE.depth) break;
+        const t = st.turn;
+        simCalls++;
+        st = applyAction(st, t, chooseBotAction(viewFor(st, t), "normal", rng)).state;
+      }
+      const p = st.players[seat];
+      if (st.phase !== "play") {
+        // round over: exact round score, minus a share of the best opponent's
+        totalsSum[k] += p.roundScores[p.roundScores.length - 1] - 0.15 * Math.max(...st.players.filter((_, i) => i !== seat).map((q) => q.roundScores[q.roundScores.length - 1]));
+      } else {
+        totalsSum[k] += p.captured + p.scoutTokens + evalHand(ctx, p.hand);
+      }
+    });
+  }
+  const w = Math.max(1, done);
+  const mine = view.seats[seat];
+  const base = mine.captured + mine.scoutTokens + evalHand(ctx, ctx.hand);
+  return totalsSum.map((v) => v / w - base);
 }
