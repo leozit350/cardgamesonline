@@ -1,6 +1,7 @@
 import { useRerender } from "../../../shared/hooks";
 import { PLAYER_COUNT_RULES, beats, classifyShow, topValue, type Action, type BotLevel, type GameEvent, type HeldCard, type PlayerView, type SeatView } from "@pnp/engine";
 import type { CSSProperties } from "preact";
+import { createPortal } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { cancelFlip, flyBack, flipStack, prefersReducedMotion, runEvents, snapshot, snapshotCards, type OldCard } from "../anim";
 import type { GameController } from "../game/controller";
@@ -480,6 +481,43 @@ function Opponent({ v, seat, info, showKnown, nameOf }: { v: PlayerView; seat: n
   );
 }
 
+/** Big hover-to-flip area floating over the empty table space above the show (below the
+ * opponents' row). Absolutely positioned, so nothing moves when it appears. Cards are picked
+ * up from the show and dragged DOWN to the hand, so the zone is out of that path. */
+function FlipZone({ flipped }: { flipped: boolean }) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [box, setBox] = useState<CSSProperties | null>(null);
+  useLayoutEffect(() => {
+    const felt = anchor.current?.closest<HTMLElement>(".felt");
+    const cards = anchor.current?.closest<HTMLElement>(".show")?.querySelector<HTMLElement>(".show-cards");
+    if (!felt || !cards) return;
+    const measure = () => {
+      const f = felt.getBoundingClientRect(), c = cards.getBoundingClientRect();
+      const opps = felt.querySelector<HTMLElement>(".opps.top")?.getBoundingClientRect();
+      const top = (opps ? opps.bottom : f.top) + 6;
+      // Everything above the show's cards, with a clear gap so picking a card up never starts inside the zone.
+      const gap = innerWidth <= 760 ? 24 : 36;
+      const bottom = c.top - gap;
+      setBox({ position: "fixed", left: f.left + 8, width: f.width - 16, top, height: Math.max(70, bottom - top) });
+    };
+    measure();
+    addEventListener("resize", measure);
+    return () => removeEventListener("resize", measure);
+  }, []);
+  // Rendered into <body>: ancestors with transforms/filters would otherwise offset position: fixed.
+  return (
+    <>
+      <span ref={anchor} hidden />
+      {box && createPortal(
+        <div class={`flip-zone ${flipped ? "on" : ""}`} data-zone="flip" aria-hidden="true" style={box}>
+          <b>↻ Flip</b><small>move the card up here to flip it · move down to your hand to avoid</small>
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}
+
 function ActiveShow({ v, nameOf, local, clickable, lifted, onPick, noChips, zone }: {
   noChips?: boolean; zone?: { flipped: boolean } | null; v: PlayerView; nameOf: (s: number, y?: boolean) => string; local: HeldCard[]; clickable: boolean;
   lifted: "left" | "right" | null; onPick: (e: "left" | "right", ev: PointerEvent | null) => void;
@@ -490,11 +528,11 @@ function ActiveShow({ v, nameOf, local, clickable, lifted, onPick, noChips, zone
   const n = cards.length;
   return (
     <div class="show">
+      {zone && <FlipZone flipped={zone.flipped} />}
       <div class="show-label">
         <b>{nameOf(a.owner)}{a.owner === v.viewer ? "r" : "'s"}</b> {n ? kindName(a.kind, n) : "show (empty)"}
       </div>
       <div class="show-row">
-      {zone && <div class="zone-spacer" aria-hidden="true" />}
       <div class="show-cards" data-active-owner={a.owner}>
         {cards.map((h, i) => {
           const end = i === 0 ? "left" : i === n - 1 ? "right" : null;
@@ -521,7 +559,6 @@ function ActiveShow({ v, nameOf, local, clickable, lifted, onPick, noChips, zone
         })}
         {n === 0 && <div class="muted">All cards were taken</div>}
       </div>
-      {zone && <div class={`flip-zone ${zone.flipped ? "on" : ""}`} data-zone="flip" aria-hidden="true"><b>Flip</b><small>move here</small></div>}
       </div>
       {clickable && <div class="hint">Pick up the left or right end card to scout it</div>}
       {noChips && v.active && v.active.owner !== v.viewer && <div class="hint warn-hint">No scout chips left — you must Show</div>}
