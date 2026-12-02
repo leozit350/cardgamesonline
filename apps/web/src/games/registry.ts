@@ -8,6 +8,7 @@ export const GAMES: GameEntry[] = [
     id: "pick-and-play",
     name: "Pick & Play",
     tagline: "Build the strongest run or set from a hand you can't reorder, or grab a card from someone else's show.",
+    credit: "An unofficial fan recreation of the card game SCOUT (Kei Kajino, Oink Games). Not affiliated.",
     players: `${MIN_PLAYERS}–${MAX_PLAYERS} players`,
     route: "#/pick-and-play",
     Thumb: PickAndPlayThumb,

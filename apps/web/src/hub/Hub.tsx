@@ -17,6 +17,7 @@ function GameCard({ g, s }: { g: GameEntry; s: GameStats | undefined }) {
       <div class="gc-body">
         <h2><a href={g.route}>{g.name}</a></h2>
         <p class="gc-tag">{g.tagline}</p>
+        {g.credit && <p class="gc-credit">{g.credit}</p>}
         <p class="gc-meta"><span class="players">{g.players}</span><Badge s={s} /></p>
         <a class="btn primary big gc-play" href={g.route}>Play</a>
       </div>

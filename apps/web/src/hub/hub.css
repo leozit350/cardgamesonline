@@ -19,3 +19,4 @@
 .game-card.soon { background: transparent; border-style: dashed; box-shadow: none; opacity: .75; }
 .game-card.soon .thumb { background: transparent; color: var(--muted); }
 @media (max-width: 560px) { .game-grid { grid-template-columns: 1fr; } }
+.gc-credit { margin: 0; font-size: .8rem; font-style: italic; opacity: .75; }

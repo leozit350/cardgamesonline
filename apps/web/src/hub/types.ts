@@ -14,6 +14,8 @@ export interface GameEntry {
   name: string;
   /** One-line description for the hub card. */
   tagline: string;
+  /** Optional credit line, e.g. the published game whose rules this recreates. */
+  credit?: string;
   /** Player range label, built from the game's own constants, e.g. "2–5 players". */
   players: string;
   /** The game's home route, e.g. "#/pick-and-play". */
