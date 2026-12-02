@@ -170,17 +170,20 @@ table.score td .badge { margin-left: 6px; }
 .hand { width: 100%; }
 .hand-card { transition: transform .12s, left .22s ease; }
 .card.slot-ghost { position: absolute; top: 0; opacity: .6; pointer-events: none; box-shadow: 0 0 0 3px #9be8b4; transition: left .22s ease; }
-.btn.zone { min-width: 120px; min-height: 48px; font-size: 1.05rem; font-weight: 800; border: 2px dashed #ffd166; background: rgba(255,209,102,.18); color: #fff; }
-.action-bar .btn.zone { color: #fff; }
-.btn.zone:hover { background: rgba(255,209,102,.45); }
 .hand.flipping .hand-card { transition: none !important; }
 .table-screen.carrying, .table-screen.carrying * { touch-action: none; }
 @media (max-width: 760px) { .chat-body ul { height: 100px; } }
 .show-cards .card.lifted { opacity: .35; outline: 3px dashed #ffd166; outline-offset: -3px; background-blend-mode: normal; }
 .chip.ss .sslabel { font-size: .72rem; margin-left: 2px; white-space: nowrap; } .me-panel .chip.ss { padding: 1px 8px 1px 5px; }
-.action-bar.carrying { position: relative; padding-right: 150px; min-height: 64px; justify-content: center; }
-.action-bar.carrying .btn.zone { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); min-width: 120px; }
-@media (max-width: 760px) { .action-bar.carrying { padding-right: 112px; } .action-bar.carrying .btn.zone { min-width: 96px; padding-left: 8px; padding-right: 8px; font-size: .95rem; } }
+.action-bar.carrying { min-height: 48px; justify-content: center; }
+/* flip zone: beside the show (not between show and hand), as tall as the show cards */
+.show-row { display: flex; align-items: stretch; justify-content: center; gap: 10px; max-width: 100%; min-width: 0; }
+.flip-zone, .zone-spacer { flex: 0 0 104px; }
+.zone-spacer { flex-shrink: 1; min-width: 0; }
+.flip-zone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; margin: 6px 0; border: 3px dashed #ffd166; border-radius: 14px; background: rgba(255,209,102,.18); color: #fff; font-size: 1.15rem; text-align: center; user-select: none; }
+.flip-zone small { font-size: .72rem; opacity: .85; }
+.flip-zone.on { background: rgba(255,209,102,.5); }
+@media (max-width: 760px) { .flip-zone, .zone-spacer { flex-basis: 74px; } .flip-zone { font-size: 1rem; } .show-row { gap: 6px; } }
 .presence { position: fixed; left: 0; right: 0; top: 46px; z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; padding: 0 8px; }
 .pbanner { pointer-events: auto; background: var(--panel); color: var(--ink); border: 2px solid var(--line); border-radius: 12px; padding: 6px 12px; font-weight: 700; box-shadow: var(--shadow); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; }
 .pbanner.warn { border-color: #ffb020; background: #fff3d6; color: #4a3000; }
@@ -220,3 +223,11 @@ table.score td .badge { margin-left: 6px; }
 
 .back-link { align-self: flex-start; color: var(--muted); font-weight: 700; font-size: .9rem; text-decoration: none; padding: 4px 2px; }
 .back-link:hover { color: var(--ink); text-decoration: underline; }
+
+/* AFK countdown */
+.afk-warn { pointer-events: auto; background: #fff3d6; color: #4a3000; border: 3px solid #ffb020; border-radius: 16px; padding: 14px 20px; box-shadow: 0 10px 40px rgba(0,0,0,.5); display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; font-weight: 800; font-size: 1.15rem; max-width: min(92vw, 420px); }
+.afk-warn .afk-secs { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.afk-warn .btn.big { font-size: 1.2rem; padding: 12px 32px; min-width: 200px; }
+
+.bot-level { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; font-size: .85rem; }
+.bot-level select { font: inherit; border-radius: 8px; padding: 2px 4px; }

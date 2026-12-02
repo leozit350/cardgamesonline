@@ -1,5 +1,5 @@
 import { useRerender } from "../../../shared/hooks";
-import { PLAYER_COUNT_RULES, beats, classifyShow, topValue, type Action, type GameEvent, type HeldCard, type PlayerView, type SeatView } from "@pnp/engine";
+import { PLAYER_COUNT_RULES, beats, classifyShow, topValue, type Action, type BotLevel, type GameEvent, type HeldCard, type PlayerView, type SeatView } from "@pnp/engine";
 import type { CSSProperties } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { cancelFlip, flyBack, flipStack, prefersReducedMotion, runEvents, snapshot, snapshotCards, type OldCard } from "../anim";
@@ -307,6 +307,11 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const placeAt = (insertAt: number) => {
     const c = carryRef.current;
     if (!c) return;
+    if (limited) { // 2 players: no preview or confirm step, the scout is sent at once (the turn stays with you)
+      if (ctrl.send({ type: "scout", fromEnd: c.fromEnd, flip: c.flip, insertAt })) setSent(true);
+      setCarry(null); setHoverGap(null); setSel(null);
+      return;
+    }
     // Nothing is sent yet: the card sits in the hand as a preview until End turn / Show / Undo.
     setPending({ fromEnd: c.fromEnd, flip: c.flip, insertAt });
     setCarry(null); setHoverGap(null); setSel(null);
@@ -348,6 +353,12 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         <button class="btn ghost small" onClick={onLeave} aria-label="Leave game">Leave</button>
         <Wordmark height={26} />
         <div class="round-info" aria-live="polite" data-testid="round-info">Round {Math.min(v.round + 1, v.totalRounds)}/{v.totalRounds}</div>
+        {ctrl.botLevel && <label class="bot-level" title={ctrl.setLevel ? "Bot difficulty (applies to every bot's next move)" : "Bot difficulty"}>
+          <span>Bots</span>
+          {ctrl.setLevel
+            ? <select aria-label="Bot difficulty" value={ctrl.botLevel} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
+            : <b aria-label="Bot difficulty">{LEVEL_LABEL[ctrl.botLevel]}</b>}
+        </label>}
         <label class="toggle small-toggle" title="Show the values of cards you know on opponents' card backs">
           <input type="checkbox" checked={showKnown} onChange={toggleKnown} /> <span>Memory aid</span>
         </label>
@@ -364,7 +375,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
             <ActiveShow
               v={v} nameOf={nameOf} local={localActive} noChips={noChips && myTurn}
               clickable={canScout && !carry} lifted={carry?.fromEnd ?? null}
-              onPick={pickup}
+              onPick={pickup} zone={!!carry && !carry.kbd ? { flipped: carry.flip } : null}
             />
           )}
           <LogBox log={log} open={logOpen} onToggle={() => setLogOpen(!logOpen)} />
@@ -469,8 +480,8 @@ function Opponent({ v, seat, info, showKnown, nameOf }: { v: PlayerView; seat: n
   );
 }
 
-function ActiveShow({ v, nameOf, local, clickable, lifted, onPick, noChips }: {
-  noChips?: boolean; v: PlayerView; nameOf: (s: number, y?: boolean) => string; local: HeldCard[]; clickable: boolean;
+function ActiveShow({ v, nameOf, local, clickable, lifted, onPick, noChips, zone }: {
+  noChips?: boolean; zone?: { flipped: boolean } | null; v: PlayerView; nameOf: (s: number, y?: boolean) => string; local: HeldCard[]; clickable: boolean;
   lifted: "left" | "right" | null; onPick: (e: "left" | "right", ev: PointerEvent | null) => void;
 }) {
   const a = v.active;
@@ -482,6 +493,8 @@ function ActiveShow({ v, nameOf, local, clickable, lifted, onPick, noChips }: {
       <div class="show-label">
         <b>{nameOf(a.owner)}{a.owner === v.viewer ? "r" : "'s"}</b> {n ? kindName(a.kind, n) : "show (empty)"}
       </div>
+      <div class="show-row">
+      {zone && <div class="zone-spacer" aria-hidden="true" />}
       <div class="show-cards" data-active-owner={a.owner}>
         {cards.map((h, i) => {
           const end = i === 0 ? "left" : i === n - 1 ? "right" : null;
@@ -508,11 +521,15 @@ function ActiveShow({ v, nameOf, local, clickable, lifted, onPick, noChips }: {
         })}
         {n === 0 && <div class="muted">All cards were taken</div>}
       </div>
+      {zone && <div class={`flip-zone ${zone.flipped ? "on" : ""}`} data-zone="flip" aria-hidden="true"><b>Flip</b><small>move here</small></div>}
+      </div>
       {clickable && <div class="hint">Pick up the left or right end card to scout it</div>}
       {noChips && v.active && v.active.owner !== v.viewer && <div class="hint warn-hint">No scout chips left — you must Show</div>}
     </div>
   );
 }
+
+const AFK_WARN_MS = 20000;
 
 /** AFK countdown for me, "away" banners with Continue (private rooms), and the take-it-back prompt. */
 function Presence({ ctrl }: { ctrl: OnlineGame }) {
@@ -527,8 +544,11 @@ function Presence({ ctrl }: { ctrl: OnlineGame }) {
   const away = room.seats.filter((s) => s.kind === "human" && s.absent && s.seat !== me);
   return (
     <div class="presence" role="status">
-      {left !== null && left > 0 && left <= 15000 && (
-        <div class="pbanner warn">{room.isPublic ? "Play now or a bot will take over" : "Play now, or the others can continue without you"} ({Math.ceil(left / 1000)}s)</div>
+      {left !== null && left > 0 && left <= AFK_WARN_MS && (
+        <div class="afk-warn" role="alertdialog" aria-live="assertive" aria-label="Still there?" data-testid="afk-warn">
+          <div class="afk-text">{room.isPublic ? "A bot will take over in" : "Others can continue without you in"} <b class="afk-secs">{Math.ceil(left / 1000)} s</b></div>
+          <button class="btn primary big" autoFocus onClick={() => ctrl.stillHere()}>Keep playing</button>
+        </div>
       )}
       {ctrl.canReclaim && (
         <div class="pbanner">A bot took over your seat. <button class="btn small" onClick={() => ctrl.reclaim()}>Take it back</button></div>
@@ -606,11 +626,6 @@ function ActionBar(p: {
     <div class={`action-bar ${myTurn ? "" : "dim"} ${p.carry ? "carrying" : ""}`}>
       <div class={`combo ${p.combo && !p.carry ? (p.combo.ok ? "ok" : "bad") : ""}`} aria-live="polite">{msg}</div>
       <div class="btn-row">
-        {p.carry && (
-          <>
-            <button type="button" class="btn zone" data-zone="flip" onClick={(e) => { if (e.detail === 0) p.onFlip(); }}>Flip (move here)</button>
-          </>
-        )}
         {!p.carry && myTurn && (p.sel?.length ?? 0) >= 2 && <button class="btn small ghost" onClick={p.onClear}>Clear</button>}
         {p.pending && <button class="btn small" onClick={p.onCancel}>Undo</button>}
         {p.pending && <button class="btn primary" autoFocus onClick={p.onEnd}>{p.limited ? "Confirm scout" : "End turn (scout only)"}</button>}

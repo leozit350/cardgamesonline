@@ -65,15 +65,21 @@ const fresh = await post("/api/quickplay", { playerId: idA, fresh: true, numPlay
 const finfo = await (await fetch(`${BASE}/api/rooms/${fresh.code}`)).json();
 const freshOk = fresh.code !== q.code && finfo.numPlayers === 5 && finfo.isPublic && finfo.status === "playing";
 console.log("fresh game", fresh.code, finfo.numPlayers, finfo.status, freshOk ? "ok" : "BAD");
-// A hard-bot quick-start game: bots (server budget) must keep moving.
+// Public rooms hide bot levels (random per bot, never sent to clients).
+const hiddenOk = finfo.botLevel === undefined && finfo.seats.every((x) => x.botLevel === undefined);
+console.log("public bot levels hidden", hiddenOk ? "ok" : "BAD");
+// A hard-bot private room: the host starts it; bots (server budget) must keep moving.
 const idH = rid();
-const hard = await post("/api/quickplay", { playerId: idH, fresh: true, numPlayers: 3, botLevel: "hard" });
-const hinfo = await (await fetch(`${BASE}/api/rooms/${hard.code}`)).json();
+const hard = await post("/api/rooms", { playerId: idH, isPublic: false, numPlayers: 3, botLevel: "hard" });
 botEvents.clear();
 const Hc = client(hard.code, "Hana", idH);
+await sleep(600);
+send(Hc, { t: "start" });
+await sleep(300);
+const hinfo = await (await fetch(`${BASE}/api/rooms/${hard.code}`)).json();
 for (let i = 0; i < 40 && !(botEvents.has("handFlipped") && (botEvents.has("show") || botEvents.has("scout"))); i++) await sleep(500);
 const hardOk = hinfo.botLevel === "hard" && hinfo.seats.filter((x) => x.kind === "bot").every((x) => x.botLevel === "hard") && botEvents.size > 0 && Hc.errors.length === 0;
-console.log("hard game", hard.code, hinfo.botLevel, [...botEvents], hardOk ? "ok" : "BAD");
+console.log("hard private game", hard.code, hinfo.botLevel, [...botEvents], hardOk ? "ok" : "BAD");
 // 2-player quick start: a human plus one bot; consecutive bot turns (scouts keep the turn) must not stall.
 const id2 = rid();
 const two = await post("/api/quickplay", { playerId: id2, fresh: true, numPlayers: 2 });
@@ -110,6 +116,6 @@ const lobOk = typeof lob.joinable === "number" && typeof lob.playersOnline === "
 console.log("lobby stats", JSON.stringify(lob), lobOk ? "ok" : "BAD");
 Hc.ws.close();
 A.ws.close(); B.ws.close();
-const ok = freshOk && twoOk && hardOk && lobOk && A.seat !== null && B.seat !== null && A.seat !== B.seat && botEvents.has("handFlipped") && (botEvents.has("show") || botEvents.has("scout"));
+const ok = freshOk && hiddenOk && twoOk && hardOk && lobOk && A.seat !== null && B.seat !== null && A.seat !== B.seat && botEvents.has("handFlipped") && (botEvents.has("show") || botEvents.has("scout"));
 console.log(ok ? "SMOKE OK" : "SMOKE FAILED");
 process.exit(ok ? 0 : 1);

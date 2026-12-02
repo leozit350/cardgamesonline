@@ -72,16 +72,16 @@ export function RoomPage({ code }: { code: string }) {
                 {SUPPORTED_PLAYER_COUNTS.map((n) => <button key={n} role="radio" aria-checked={room.numPlayers === n} class={room.numPlayers === n ? "on" : ""} onClick={() => g.config(n)}>{n}</button>)}
               </div>
             </div>
-            <div class="row"><span>Bots</span>
-              <div class="seg" role="radiogroup" aria-label="Bot level">
+            {!room.isPublic && room.botLevel && <div class="row"><span>Bot difficulty</span>
+              <div class="seg" role="radiogroup" aria-label="Bot difficulty">
                 {(["easy", "normal", "hard"] as const).map((l) => <button key={l} role="radio" aria-checked={room.botLevel === l} class={room.botLevel === l ? "on" : ""} onClick={() => g.config(undefined, l)}>{l[0].toUpperCase() + l.slice(1)}</button>)}
               </div>
-            </div>
+            </div>}
             <button class="btn primary big" onClick={() => g.start()}>Start game</button>
             <p class="hint">Empty seats are filled by bots.</p>
           </div>
         ) : (
-          <p class="muted">Bots: {room.botLevel[0].toUpperCase() + room.botLevel.slice(1)}. {room.hostId ? "Waiting for the host to start…" : "Waiting for the game to start…"}{room.isPublic && " Public rooms also start automatically shortly after the first player sits."}</p>
+          <p class="muted">{room.botLevel ? `Bot difficulty: ${room.botLevel[0].toUpperCase() + room.botLevel.slice(1)}. ` : ""}{room.hostId ? "Waiting for the host to start…" : "Waiting for the game to start…"}{room.isPublic && " Public rooms also start automatically shortly after the first player sits."}</p>
         )}
         {g.lastError && <p class="error" role="alert">{g.lastError}</p>}
         {!g.connected && <p class="hint">Reconnecting…</p>}

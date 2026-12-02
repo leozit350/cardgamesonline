@@ -48,6 +48,13 @@ export class SoloGame extends Emitter implements GameController {
     this.schedule();
   }
 
+  get botLevel() { return this.level; }
+  setLevel = (l: BotLevel) => {
+    this.level = l;
+    this.seats = this.seats.map((s) => (s.kind === "bot" ? { ...s, botLevel: l } : s));
+    this.emit();
+  };
+
   private after(ms: number, fn: () => void) {
     const t = setTimeout(() => { this.timers.delete(t); if (!this.disposed) fn(); }, ms);
     this.timers.add(t);

@@ -78,7 +78,12 @@ export class OnlineGame extends Emitter implements GameController {
   stand() { this.conn.send({ t: "stand" }); }
   config(numPlayers?: PlayerCount, botLevel?: BotLevel) { this.conn.send({ t: "config", numPlayers, botLevel }); }
   continueWithout(seat: number) { this.conn.send({ t: "continueWithout", seat }); }
+  get botLevel(): BotLevel | undefined { return this.room?.botLevel; }
+  get setLevel(): ((l: BotLevel) => void) | undefined {
+    return this.room && !this.room.isPublic && this.isHost && this.mySeat !== null ? (l: BotLevel) => this.config(undefined, l) : undefined;
+  }
   reclaim() { this.conn.send({ t: "reclaim" }); }
+  stillHere() { this.conn.send({ t: "stillHere" }); }
   start() { this.conn.send({ t: "start" }); }
   send(action: Action) {
     this.lastFlip = action.type === "flipHand" ? action : null;

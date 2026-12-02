@@ -18,9 +18,9 @@ export function Home() {
   const [err, setErr] = useState("");
   const [code, setCode] = useState("");
   const [np, setNp] = useState<PlayerCount>(DEFAULT_PLAYERS);
+  const [roomLevel, setRoomLevel] = useState<BotLevel>("normal");
   const [pub, setPub] = useState(false);
   const [newN, setNewN] = useState<PlayerCount>(DEFAULT_PLAYERS);
-  const [newLevel, setNewLevel] = useState<BotLevel>("normal");
   const [stats, setStats] = useState<{ joinable: number; playersOnline: number } | null>(null);
   // Live count of joinable public games: on load and every ~10 s while the tab is visible.
   useEffect(() => {
@@ -68,10 +68,9 @@ export function Home() {
             </p>
           </div>
           <div class="qp-opt">
-            <button class="btn big" disabled={busy} onClick={() => run(() => quickStartNew(newN, newLevel))}>Quick start new game</button>
+            <button class="btn big" disabled={busy} onClick={() => run(() => quickStartNew(newN))}>Quick start new game</button>
             <div class="row"><span>Players</span><Seg label="Number of players (new game)" value={newN} onChange={setNewN} options={PLAYER_OPTIONS} /></div>
-            <div class="row"><span>Bots</span><Seg<BotLevel> label="Bot level (new game)" value={newLevel} onChange={setNewLevel} options={[{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }]} /></div>
-            <p class="hint">Start a fresh public game with bots right now; others can drop in.</p>
+            <p class="hint">Start a fresh public game with bots right now; others can drop in. Bots in public games have mixed, hidden skill levels.</p>
           </div>
         </div>
       </section>
@@ -81,7 +80,8 @@ export function Home() {
           <h2>Private room</h2>
           <div class="row"><span>Players</span><Seg label="Number of players" value={np} onChange={setNp} options={PLAYER_OPTIONS} /></div>
           <div class="row"><span>Visibility</span><Seg label="Visibility" value={pub ? "public" : "private"} onChange={(x) => setPub(x === "public")} options={[{ v: "private", t: "Private" }, { v: "public", t: "Public" }]} /></div>
-          <button class="btn" disabled={busy} onClick={() => run(() => createRoom(pub, np))}>Create room</button>
+          <div class="row"><span>Bot difficulty</span><Seg<BotLevel> label="Bot difficulty (private room)" value={roomLevel} onChange={setRoomLevel} options={[{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }]} /></div>
+          <button class="btn" disabled={busy} onClick={() => run(() => createRoom(pub, np, roomLevel))}>Create room</button>
           <form class="join" onSubmit={(e) => { e.preventDefault(); const c = code.trim().toUpperCase(); if (c) go(roomHash(c)); }}>
             <input value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value.toUpperCase())} placeholder="Room code" maxLength={8} aria-label="Room code" />
             <button class="btn" type="submit" disabled={!code.trim()}>Join</button>
@@ -91,7 +91,7 @@ export function Home() {
         <section class="card-panel">
           <h2>Play solo</h2>
           <div class="row"><span>Players</span><Seg label="Number of players (solo)" value={soloN} onChange={setSoloN} options={PLAYER_OPTIONS} /></div>
-          <div class="row"><span>Bots</span><Seg<BotLevel> label="Bot level" value={level} onChange={setLevel} options={[{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }]} /></div>
+          <div class="row"><span>Bot difficulty</span><Seg<BotLevel> label="Bot level" value={level} onChange={setLevel} options={[{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }]} /></div>
           <button class="btn" onClick={() => { commitName(); go(soloHash(soloN, level)); }}>Start solo game</button>
           <p class="hint">Runs right in your browser, no server needed.</p>
         </section>

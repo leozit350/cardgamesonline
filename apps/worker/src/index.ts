@@ -12,7 +12,7 @@
 //   GET  /api/stats               -> {games: {"pick-and-play": {playersOnline, joinable}}}  (hub page)
 //   POST /api/quickplay           body {playerId, fresh?, numPlayers?} -> {code}  (fresh: always create a new public game)
 //   GET  /api/lobby               -> {joinable, playersOnline}
-//   POST /api/rooms               body {playerId, isPublic, numPlayers} -> {code}
+//   POST /api/rooms               body {playerId, isPublic, numPlayers, botLevel?} -> {code}
 //   GET  /api/rooms/:code         -> RoomInfo (404 if missing)
 //   GET  /api/rooms/:code/ws      WebSocket upgrade, handled by the Room Durable Object
 // The client sends its own random playerId so the server can reserve a seat for it
@@ -99,10 +99,12 @@ export default {
         const n = body.numPlayers === undefined ? DEFAULT_PLAYERS : body.numPlayers;
         if (!isPlayerCount(n)) return json({ error: "bad_num_players" }, 400, cors);
         const isPublic = body.isPublic === true;
+        if (body.botLevel !== undefined && body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard") return json({ error: "bad_bot_level" }, 400, cors);
+        const botLevel = body.botLevel as "easy" | "normal" | "hard" | undefined;
         for (let i = 0; i < 8; i++) {
           const code = generateCode();
           const room = env.ROOM.get(env.ROOM.idFromName(code));
-          const ok = await room.init({ code, isPublic, numPlayers: n, hostId: body.playerId, reservePlayerId: body.playerId, startNow: false });
+          const ok = await room.init({ code, isPublic, numPlayers: n, hostId: body.playerId, reservePlayerId: body.playerId, startNow: false, botLevel });
           if (ok) return json({ code }, 200, cors);
         }
         return json({ error: "no_code" }, 503, cors);

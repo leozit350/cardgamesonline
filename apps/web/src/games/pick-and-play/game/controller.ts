@@ -1,4 +1,4 @@
-import type { Action, GameEvent, PlayerView, SeatInfo } from "@pnp/engine";
+import type { BotLevel, Action, GameEvent, PlayerView, SeatInfo } from "@pnp/engine";
 
 export interface Update { view: PlayerView; events: GameEvent[] }
 export interface ChatLine { from: string; text: string; at: number }
@@ -11,6 +11,9 @@ export interface GameController {
   /** Updates not yet presented by the table (consumed with shift()). */
   readonly queue: Update[];
   seats: SeatInfo[];
+  /** Bot difficulty in use; setLevel is present only when this player may change it now. */
+  readonly botLevel?: BotLevel;
+  setLevel?: (l: BotLevel) => void;
   /** Seconds until the next round auto-starts (null if none / unknown). */
   chat?: ChatLine[];
   sendChat?(text: string): void;

@@ -78,6 +78,7 @@ export class Room extends DurableObject<Env> {
   private meta: Meta | null = null;
   private state: GameState | null = null;
   private chatTimes = new Map<string, number[]>();
+  private stillTimes = new Map<string, number[]>();
   /** What the clients are animating now; sets how long bots wait (not persisted: falls back to a default beat). */
   private lastEvents: GameEvent[] | null = null;
   private lastActorWasBot = false;
@@ -98,6 +99,11 @@ export class Room extends DurableObject<Env> {
   private get afkMs() { return this.ms(this.env.AFK_MS, DEFAULT_AFK_MS); }
   private get afkFlipMs() { return this.ms(this.env.AFK_FLIP_MS, DEFAULT_AFK_FLIP_MS); }
   private get botLevel(): BotLevel { return this.meta?.botLevel ?? "normal"; }
+  /** Level for a new bot seat: private rooms use the room's level; public rooms roll a hidden random one. */
+  private newBotLevel(): BotLevel {
+    if (!this.meta?.isPublic) return this.botLevel;
+    return (["easy", "normal", "hard"] as const)[Math.floor(Math.random() * 3)];
+  }
   private get advanceMs() { return this.ms(this.env.ADVANCE_MS, DEFAULT_ADVANCE_MS); }
   private get autostartMs() { return this.ms(this.env.AUTOSTART_MS, DEFAULT_AUTOSTART_MS); }
 
@@ -107,7 +113,7 @@ export class Room extends DurableObject<Env> {
     if (this.meta) return false;
     const seats: SeatRec[] = [];
     this.meta = { code: o.code, isPublic: o.isPublic, numPlayers: o.numPlayers, botLevel: o.botLevel ?? "normal", hostId: o.hostId, status: "lobby", seats, reservations: [], timers: [], nextVotes: [] };
-    for (let i = 0; i < o.numPlayers; i++) seats.push({ kind: "bot", name: this.botName(), playerId: null, botLevel: this.botLevel });
+    for (let i = 0; i < o.numPlayers; i++) seats.push({ kind: "bot", name: this.botName(), playerId: null, botLevel: this.newBotLevel() });
     if (o.reservePlayerId) {
       const seat = o.isPublic ? Math.floor(Math.random() * o.numPlayers) : 0;
       this.meta.reservations.push({ playerId: o.reservePlayerId, seat, expires: Date.now() + RESERVE_MS });
@@ -229,10 +235,16 @@ export class Room extends DurableObject<Env> {
         return;
       }
       case "config": {
-        if (m.status !== "lobby") return this.err(ws, "bad_phase", "Game already started");
+        if (m.status === "finished") return this.err(ws, "bad_phase", "Game is over");
         if (m.hostId !== a.playerId) return this.err(ws, "not_host", "Only the host can do that");
         const n = (msg as any).numPlayers;
         const lv = (msg as any).botLevel;
+        if (lv !== undefined && m.isPublic) return this.err(ws, "not_allowed", "The bot level is fixed in public games");
+        if (m.status === "playing") {
+          // Mid-game only the host of a private room may change the bot level (never the player count).
+          if (n !== undefined) return this.err(ws, "bad_phase", "Game already started");
+          if (m.isPublic) return this.err(ws, "not_allowed", "The bot level is fixed in public games");
+        }
         if (n === undefined && lv === undefined) return this.err(ws, "bad_config", "Nothing to change");
         if (n !== undefined && !isPlayerCount(n)) return this.err(ws, "bad_config", `numPlayers must be one of ${SUPPORTED_PLAYER_COUNTS.join(", ")}`);
         if (lv !== undefined && lv !== "easy" && lv !== "normal" && lv !== "hard") return this.err(ws, "bad_config", "botLevel must be easy, normal or hard");
@@ -261,6 +273,18 @@ export class Room extends DurableObject<Env> {
         this.afterSeatChange();
         return;
       }
+      case "stillHere": {
+        if (a.seat === null || m.status !== "playing") return;
+        const now = Date.now();
+        const times = (this.stillTimes.get(a.playerId) ?? []).filter((t) => now - t < 5_000);
+        if (times.length >= 5) return this.err(ws, "rate_limited", "Slow down");
+        times.push(now);
+        this.stillTimes.set(a.playerId, times);
+        const x = m.seats[a.seat];
+        if (!x || x.kind !== "human" || x.playerId !== a.playerId || !this.seatsOnClock().includes(a.seat)) return;
+        this.resetAfk(a.seat);
+        return;
+      }
       case "start": {
         if (m.status !== "lobby") return this.err(ws, "bad_phase", "Game already started");
         if (m.hostId !== a.playerId) return this.err(ws, "not_host", "Only the host can do that");
@@ -287,7 +311,8 @@ export class Room extends DurableObject<Env> {
         } catch (e: any) {
           return this.err(ws, typeof e?.code === "string" ? e.code : "illegal", e?.message ?? "Illegal action");
         }
-        if (m.seats[a.seat]?.away) { m.seats[a.seat].away = false; this.broadcastRoom(); }
+        if (m.seats[a.seat]?.away) m.seats[a.seat].away = false;
+        this.resetAfk(a.seat, false);
         this.applyResult(res);
         return;
       }
@@ -397,7 +422,7 @@ export class Room extends DurableObject<Env> {
     const pid = s.playerId;
     s.kind = "bot";
     s.away = false;
-    s.botLevel = this.botLevel;
+    s.botLevel = this.newBotLevel();
     s.name = this.botName();
     if (forget) s.playerId = null;
     m.timers = m.timers.filter((t) => !(t.kind === "takeover" && t.seat === seat));
@@ -420,6 +445,16 @@ export class Room extends DurableObject<Env> {
     }
   }
 
+  /** Restart this seat's AFK countdown (any move, or "Keep playing"); refreshes everyone's room info. */
+  private resetAfk(seat: number, broadcast = true) {
+    const m = this.meta!;
+    const x = m.seats[seat];
+    if (x?.away) x.away = false;
+    m.timers = m.timers.filter((t) => !(t.kind === "afk" && t.seat === seat));
+    this.syncAfkTimers(Date.now());
+    if (broadcast) this.broadcastRoom();
+  }
+
   private afterSeatChange() {
     this.broadcastRoom();
     this.broadcastStateNoEvents();
@@ -430,7 +465,7 @@ export class Room extends DurableObject<Env> {
     const m = this.meta!;
     if (n === m.numPlayers) return true;
     if (n > m.numPlayers) {
-      while (m.seats.length < n) m.seats.push({ kind: "bot", name: this.botName(), playerId: null, botLevel: this.botLevel });
+      while (m.seats.length < n) m.seats.push({ kind: "bot", name: this.botName(), playerId: null, botLevel: this.newBotLevel() });
     } else {
       const tail = m.seats.slice(n);
       const humans = tail.filter((s) => s.kind === "human");
@@ -464,6 +499,7 @@ export class Room extends DurableObject<Env> {
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
     const r = createGame({ numPlayers: m.numPlayers, seed });
     this.state = r.state;
+    if (m.isPublic) for (const x of m.seats) if (x.kind === "bot") x.botLevel = this.newBotLevel();
     m.status = "playing";
     m.nextVotes = [];
     m.timers = m.timers.filter((t) => t.kind !== "advance");
@@ -538,7 +574,11 @@ export class Room extends DurableObject<Env> {
     m.timers = m.timers.filter((t) => t.kind !== "bot");
     if (!s || s.phase !== "roundEnd") m.timers = m.timers.filter((t) => t.kind !== "advance");
     else if (!m.timers.some((t) => t.kind === "advance")) this.addTimer({ kind: "advance", at: now + this.advanceMs });
+    const afkKey = () => m.timers.filter((t) => t.kind === "afk").map((t) => t.seat).sort().join();
+    const afkBefore = afkKey();
     this.syncAfkTimers(now);
+    // Clients show a countdown from SeatInfo.afkInMs: tell them when a timer starts or stops.
+    if (afkKey() !== afkBefore) this.broadcastRoom(exclude);
     const humans = m.seats.some((x) => x.kind === "human");
     if (m.isPublic && m.status === "lobby" && humans) {
       if (!m.timers.some((t) => t.kind === "autostart")) this.addTimer({ kind: "autostart", at: now + this.autostartMs });
@@ -675,7 +715,7 @@ export class Room extends DurableObject<Env> {
     const onClock = this.seatsOnClock();
     const seats: SeatInfo[] = m.seats.map((s, i) => {
       const base: SeatInfo = { seat: i, kind: s.kind, name: s.name, connected: s.kind === "bot" || socks.some((a) => a.playerId === s.playerId) };
-      if (s.kind === "bot") base.botLevel = s.botLevel;
+      if (s.kind === "bot") { if (!m.isPublic) base.botLevel = s.botLevel; }
       else {
         base.status = !base.connected ? "disconnected" : s.away ? "away" : "active";
         if (s.away && m.status === "playing") base.absent = true;
@@ -684,7 +724,7 @@ export class Room extends DurableObject<Env> {
       }
       return base;
     });
-    return { code: m.code, isPublic: m.isPublic, numPlayers: m.numPlayers, botLevel: this.botLevel, hostId: m.hostId, status: m.status, seats, spectators: socks.filter((a) => a.seat === null).length };
+    return { code: m.code, isPublic: m.isPublic, numPlayers: m.numPlayers, ...(m.isPublic ? {} : { botLevel: this.botLevel }), hostId: m.hostId, status: m.status, seats, spectators: socks.filter((a) => a.seat === null).length };
   }
 
   private send(ws: WebSocket, msg: ServerMsg) {
