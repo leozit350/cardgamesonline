@@ -1,0 +1,100 @@
+// Pick & Play worker entry point.
+//
+// Routes (see packages/engine/src/protocol.ts):
+//   GET  /                        health text
+//   POST /api/quickplay           body {playerId, name?}            -> {code}
+//   POST /api/rooms               body {playerId, isPublic, numPlayers} -> {code}
+//   GET  /api/rooms/:code         -> RoomInfo (404 if missing)
+//   GET  /api/rooms/:code/ws      WebSocket upgrade, handled by the Room Durable Object
+// The client sends its own random playerId so the server can reserve a seat for it
+// (30 s) before it opens the WebSocket. CORS origins come from env ALLOWED_ORIGINS
+// (comma separated, "*" allowed). Durable Objects: Room (one per code), Lobby (singleton).
+
+import type { Env } from "./env";
+import { CODE_RE, generateCode, originAllowed, validPlayerId } from "./util";
+
+export { Room } from "./room";
+export { Lobby } from "./lobby";
+
+function corsHeaders(env: Env, req: Request): Record<string, string> {
+  const allow = originAllowed(env, req.headers.get("Origin"));
+  const h: Record<string, string> = { Vary: "Origin" };
+  if (allow) {
+    h["Access-Control-Allow-Origin"] = allow;
+    h["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+    h["Access-Control-Allow-Headers"] = "Content-Type";
+    h["Access-Control-Max-Age"] = "86400";
+  }
+  return h;
+}
+
+function json(data: unknown, status: number, cors: Record<string, string>): Response {
+  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", ...cors } });
+}
+
+async function readBody(req: Request): Promise<Record<string, unknown>> {
+  try {
+    const text = await req.text();
+    if (text.length > 4096) return {};
+    const v = JSON.parse(text || "{}");
+    return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    const cors = corsHeaders(env, req);
+    const path = url.pathname.replace(/\/+$/, "") || "/";
+
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+    if (path === "/" && req.method === "GET") return new Response("Pick & Play server OK\n", { headers: { "Content-Type": "text/plain", ...cors } });
+
+    try {
+      if (path === "/api/quickplay" && req.method === "POST") {
+        const body = await readBody(req);
+        if (!validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+        const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
+        const code = await lobby.quickplay(body.playerId);
+        return json({ code }, 200, cors);
+      }
+
+      if (path === "/api/rooms" && req.method === "POST") {
+        const body = await readBody(req);
+        if (!validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+        const n = body.numPlayers === undefined ? 4 : body.numPlayers;
+        if (n !== 3 && n !== 4 && n !== 5) return json({ error: "bad_num_players" }, 400, cors);
+        const isPublic = body.isPublic === true;
+        for (let i = 0; i < 8; i++) {
+          const code = generateCode();
+          const room = env.ROOM.get(env.ROOM.idFromName(code));
+          const ok = await room.init({ code, isPublic, numPlayers: n, hostId: isPublic ? null : body.playerId, reservePlayerId: body.playerId, startNow: false });
+          if (ok) return json({ code }, 200, cors);
+        }
+        return json({ error: "no_code" }, 503, cors);
+      }
+
+      const m = path.match(/^\/api\/rooms\/([^/]+)(\/ws)?$/);
+      if (m && req.method === "GET") {
+        const code = decodeURIComponent(m[1]).toUpperCase();
+        if (!CODE_RE.test(code)) return json({ error: "not_found" }, 404, cors);
+        const stub = env.ROOM.get(env.ROOM.idFromName(code));
+        if (m[2]) {
+          if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "upgrade_required" }, 426, cors);
+          const origin = req.headers.get("Origin");
+          if (origin && !originAllowed(env, origin)) return json({ error: "origin_not_allowed" }, 403, cors);
+          return stub.fetch(req);
+        }
+        const info = await stub.info();
+        if (!info) return json({ error: "not_found" }, 404, cors);
+        return json(info, 200, cors);
+      }
+    } catch (e) {
+      console.error("request failed", e);
+      return json({ error: "internal" }, 500, cors);
+    }
+    return json({ error: "not_found" }, 404, cors);
+  },
+} satisfies ExportedHandler<Env>;
