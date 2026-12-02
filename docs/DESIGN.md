@@ -1,0 +1,185 @@
+# Pick & Play — design
+
+Pick & Play is a web card game for 3–5 players with online multiplayer, quick play
+with drop-in/drop-out bots, and a solo mode against bots. (It is an unofficial
+re-implementation of the rules of the card game *Scout*; that name appears only in
+the README/about credit. Everywhere else — UI, code, comments — it is "Pick & Play".)
+All art is original: no logos, artwork, colours or card layout from the original game.
+
+## Repository layout
+
+```
+packages/engine   pure TypeScript rules engine + bots + protocol types (no DOM, no Node APIs)
+apps/worker       Cloudflare Worker + Durable Objects (Room, Lobby), WebSockets
+apps/web          Vite + Preact static client, deployed to GitHub Pages
+docs/             this file
+```
+
+Contracts: `packages/engine/src/types.ts` (game) and `packages/engine/src/protocol.ts`
+(network). Do not change them without a strong reason; if you must, say so in your report.
+
+## Rules (authoritative for the engine)
+
+**Deck.** 45 cards, one for every unordered pair of distinct values from 1–10
+(`{a,b}`, a<b). Each card shows two values, one at each end; whichever is at the top
+is the card's value. "Flipping" a card rotates it 180°, swapping which value is on top.
+
+**Setup by player count.**
+- 3 players: remove every card containing a 10 → 36 cards, 12 each.
+- 4 players: remove only the 9/10 card → 44 cards, 11 each.
+- 5 players: all 45 cards, 9 each.
+Shuffle; deal; every card gets a random orientation.
+
+**Hand order is fixed.** A player can never reorder their hand. Only Scout inserts
+cards into it.
+
+**Flip phase (start of each round).** Every player privately chooses whether to flip
+their whole hand (rotate every card, which also reverses the order: new hand =
+old hand reversed with each card flipped). Play begins once all have decided.
+
+**Rounds.** Number of rounds = number of players. Round r's start seat is
+`r % numPlayers` (rotates). Turns go clockwise: `seat+1 mod n`.
+
+**On your turn do exactly one of:**
+
+1. **Show** — play one or more *adjacent* cards from your hand that form a valid
+   combination which beats the active show (any valid combination if there is none).
+   - *Set*: all cards share the same top value (a single card is a set of 1).
+   - *Run*: top values are consecutive in hand order, ascending or descending
+     (e.g. 3-4-5 or 7-6-5). Length ≥ 2. A 2-card combo of equal values is a set.
+   - *Strength*: more cards beats fewer. With equal counts, a set beats a run.
+     Same count and same kind: higher minimum top value wins. Must be strictly
+     stronger; ties do not beat.
+   - If there was an active show, the shower **captures** all of its remaining
+     cards (+1 point each, face down). The new show becomes active, owned by the shower.
+2. **Scout** — take one card from either end (left or right) of the active show,
+   optionally flip it, and insert it anywhere in your hand (index 0..hand.length).
+   The owner of the active show receives one scout token (+1 point). The active show
+   keeps its owner even if it becomes empty. You cannot scout if there's no active show or
+   it is your own show. (When it's your turn there is never an active show of
+   your own, because that ends the round.)
+3. **Scout & Show** — once per round per player: Scout as above, then
+   immediately Show (the show indices refer to the hand after the insertion). The
+   show must beat what's left of the active show (if it became empty, any valid show beats it).
+   If you cannot complete the show the whole action is illegal.
+
+If there is no active show, or the active show is empty, the player must Show
+(scouting is impossible).
+
+**Round end** — immediately when either:
+- a player's hand becomes empty after a Show (`reason: "emptyHand"`, ender = that player), or
+- the turn would pass back to the owner of the active show (every other player
+  scouted instead of showing) (`reason: "unbeaten"`, ender = the owner).
+
+**Round scoring per player:** `captured + scoutTokens − cardsInHand`, except the
+ender does not subtract cards in hand. Captured cards and tokens reset each round.
+Totals are the sum of round scores. Highest total after the last round wins (ties share).
+
+## Engine API (`packages/engine/src/index.ts` must export)
+
+```ts
+export * from "./types"; export * from "./protocol";
+export function makeDeck(): Card[];                                   // all 45
+export function createGame(config: GameConfig): ApplyResult;          // deals round 0, phase "flip"
+export function applyAction(state: GameState, seat: number, action: Action): ApplyResult; // throws RuleError on illegal
+export function startNextRound(state: GameState): ApplyResult;        // roundEnd -> flip of next round
+export function legalActions(state: GameState, seat: number): Action[]; // full enumeration (may be large; used by bots/tests)
+export function isLegal(state: GameState, seat: number, action: Action): boolean;
+export function classifyShow(cards: HeldCard[]): ShowKind | null;
+export function beats(next: HeldCard[], current: HeldCard[] | null): boolean;
+export function viewFor(state: GameState, seat: number | null): PlayerView;
+export function totals(state: GameState): number[];
+export class RuleError extends Error { code: string }
+// bots
+export type BotLevel = "easy" | "normal" | "hard";
+export function chooseBotAction(view: PlayerView, level: BotLevel, rng?: () => number): Action;
+export function mulberry32(seed: number): () => number;
+```
+
+The engine is **pure and immutable**: `applyAction` returns a new state (structuredClone is fine),
+never mutates the input. Deterministic given the seed. No `Math.random` inside the engine
+(the bot may take an `rng` argument, defaulting to Math.random).
+
+**Bots only see a `PlayerView`** — never the full state — so they can't cheat.
+Bot design guidance:
+- Evaluate a hand by how cheaply it can be emptied: greedily/DP-partition the hand into
+  contiguous valid shows; fewer groups and bigger groups are better; long sets/runs are valuable.
+- Flip phase: evaluate both orientations, choose the better.
+- On a turn, score every legal show (cards captured, how good the remaining hand is,
+  whether it empties the hand = big bonus, risk of leaving a weak show) and every scout
+  (best insertion/flip for the taken card, i.e. hand-quality improvement, minus the
+  point given away). Scout & Show is considered when the scouted card enables a strong show.
+- Consider round-end: if every other player likely can't beat your show, holding is fine;
+  near the end, shed cards to reduce the hand penalty.
+- `easy`: picks among the top few options with randomness, sometimes suboptimal.
+  `normal`: greedy best by heuristic. `hard`: heuristic + small lookahead or
+  sampling opponents' hidden hands (consistent with public info) to estimate whether
+  the show survives. Must return within ~50 ms for a normal hand.
+
+## Server (Cloudflare Worker, free plan)
+
+- `Lobby` Durable Object (single instance, `idFromName("lobby")`): tracks public rooms
+  and their seat availability. Rooms report to it on change. `/api/quickplay` asks the lobby
+  for a public room that is either in "lobby" status with an open seat or "playing" with a
+  bot-occupied seat; otherwise creates a new public room, fills it with bots and starts
+  it immediately (default 4 players) so the human plays right away.
+- `Room` Durable Object (one per room code, `idFromName(code)`): owns the `GameState`,
+  seats, connections (WebSocket Hibernation API: `ctx.acceptWebSocket`,
+  `webSocketMessage`, attachments to remember playerId), persists state with
+  `ctx.storage` so it survives eviction, and drives bots with `ctx.storage.setAlarm`
+  (bot delay ~900–1600 ms per action so humans can follow; flip decisions quicker).
+- **Drop in:** a human joining a playing public room immediately takes over a bot seat
+  (keeps its hand and score). In private rooms, the host may allow the same thing; new people
+  join as spectators and can `sit` on a bot seat.
+- **Drop out:** when a seated human disconnects, the seat is held for 45 s (shown as
+  disconnected); then a bot takes over. Reconnecting with the same `playerId` within that
+  time (or later, if a bot still holds a seat they left) reclaims it. Explicit `stand` hands
+  the seat to a bot right away.
+- After `roundEnd` the room auto-advances after 8 s, or earlier when every connected
+  human sends `nextRound`. After `gameOver`, `rematch` starts a new game in the same room.
+- Each client gets `state` messages with `viewFor(seat)` plus the events, so the client
+  can animate. Spectators get `viewFor(null)`.
+- Rooms with no humans for 10 minutes delete their storage and unregister from the lobby.
+- Validate everything; reject stale `version` with an error and resend state.
+- CORS: allow origins from `ALLOWED_ORIGINS` (comma-separated) env var.
+- Player identity: random `playerId` (UUID) generated by the client and kept in localStorage.
+  It is not an account. Names are limited to 20 chars and sanitized.
+
+## Web client (Vite + Preact, GitHub Pages)
+
+- `VITE_SERVER_URL` env var for the worker base URL (default `http://localhost:8787`).
+  Vite `base` must be configurable (`VITE_BASE`, default `/`) because Pages serves under `/<repo>/`.
+- Hash-based routing (`#/`, `#/room/CODE`, `#/solo`) so Pages needs no rewrites.
+- Screens: Home (name entry, Quick Play, Create private room, Join by code, Play solo vs bots,
+  How to play), Room lobby (seats, bot fill, share link, host controls), Game table, Round
+  results, Game over.
+- **Solo mode** runs the engine + bots entirely in the browser (no server).
+- **Table:** your hand at the bottom, large; opponents around the table, each showing a
+  fan of card **backs** with exactly their hand size. Active show in the centre with
+  owner highlighted. Score chips per player (captured, tokens, Scout & Show available).
+- **Where cards come from (core feature):** animate every event from the exact
+  slots involved: a show lifts the specific back positions `start..end` out of that
+  opponent's fan and flies them to the centre; a scout flies the card from the left/right
+  end of the show into the exact `insertAt` gap in the receiver's fan (with a flip
+  animation if flipped). Hand flips animate the whole fan rotating. Keep a short action
+  log ("Mara showed a 3-card run from positions 4–6", "Bot Pip scouted the left 7, flipped,
+  into slot 2"). Option (default on): opponents' public cards (`known`) are drawn on
+  their backs as a faint value — the "memory aid" a careful player would have.
+- Your turn: select contiguous cards (click first and last, or drag) → valid
+  combinations highlight and the Show button shows whether it beats the active show.
+  Scout: click an end card of the active show, toggle flip, then click a gap in your
+  hand to insert. Scout & Show: toggle mode, do the scout, then the show.
+  Disable illegal choices; use `isLegal` from the engine.
+- Original visual identity: card faces with the top value large and the bottom value
+  small and rotated at the bottom edge; each value 1–10 gets its own colour and simple
+  geometric motif (pure CSS/SVG). Pick & Play wordmark in SVG. Card back: original pattern.
+  Responsive down to phone width (hand scrolls horizontally / overlaps on narrow screens).
+  Light and dark themes.
+- Accessibility: keyboard selection, aria labels with card values.
+
+## Deployment
+
+- Worker: `wrangler deploy` from `apps/worker` (user's Cloudflare account; free plan works
+  with SQLite-backed Durable Objects). Set `ALLOWED_ORIGINS` to the Pages origin.
+- Web: GitHub Actions workflow builds `apps/web` with `VITE_SERVER_URL` from a repo variable
+  and `VITE_BASE=/cardgamesonline/`, and deploys to Pages.
