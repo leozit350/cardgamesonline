@@ -63,7 +63,6 @@ async function travel(f: HTMLElement, from: R, to: R, duration: number, delay = 
   await a.finished.catch(() => undefined);
 }
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 function pulse(el: Element | null) {
   if (!el) return;
@@ -117,7 +116,8 @@ export async function runEvents(ctx: RunCtx): Promise<void> {
         }
         insertedAt.set(e.seat, { at: e.insertAt, rect: dst ?? null });
         pulse(q(`[data-token="${e.fromOwner}"]`));
-        if (src && valid(src.rect) && valid(dst)) {
+        // The viewer's own scout was just dropped by hand: no flight needed.
+        if (src && valid(src.rect) && valid(dst) && e.seat !== newView.viewer) {
           const a = clean(src.el);
           const toBack = e.seat !== newView.viewer;
           const flipped = toBack || oldFlipDiffers(oldView, srcIdx!, e);
@@ -183,10 +183,12 @@ export async function runEvents(ctx: RunCtx): Promise<void> {
         });
         await Promise.all(flights);
         insertedAt.delete(e.seat);
-      } else if (e.type === "handFlipped" && e.flipped) {
-        const fan = q(`[data-fan="${e.seat}"]`);
-        fan?.animate([{ transform: "rotate(180deg)" }, { transform: "rotate(0deg)" }], { duration: 750, easing: "ease-in-out" });
-        await sleep(760);
+      } else if (e.type === "handFlipped" && e.flipped && e.seat !== newView.viewer) {
+        // Opponents' backs are indistinguishable, so the old pose is just the recorded slot rects.
+        const fan = q<HTMLElement>(`[data-fan="${e.seat}"]`);
+        const els = fan ? Array.from(fan.querySelectorAll<HTMLElement>(".card")) : [];
+        const old = els.map((el, i) => ({ el: clean(el), rect: snap.slots.get(`${e.seat}:${i}`) ?? toR(el.getBoundingClientRect()) }));
+        await flipStack(fan, old, els);
       }
     }
   } finally {
@@ -198,4 +200,90 @@ export async function runEvents(ctx: RunCtx): Promise<void> {
 function oldFlipDiffers(oldView: PlayerView, idx: number, e: Extract<GameEvent, { type: "scout" }>): boolean {
   const c = oldView.active?.cards[idx];
   return !!c && c.flipped !== e.flipped;
+}
+
+// ------------------------------------------------------------- whole-hand flip
+
+export interface OldCard { el: HTMLElement; rect: R }
+let runningFlip: { cancel: () => void } | null = null;
+
+/** Record clones + rects of every card element in a fan, in order, before it is re-rendered. */
+export function snapshotCards(fan: HTMLElement | null): OldCard[] {
+  if (!fan) return [];
+  return Array.from(fan.querySelectorAll<HTMLElement>(".card")).map((el) => ({ el: clean(el), rect: toR(el.getBoundingClientRect()) }));
+}
+
+/** Cancel (finish instantly) a running hand-flip animation. */
+export function cancelFlip(): void { runningFlip?.cancel(); }
+
+export const FLIP_MS = { gather: 120, flip: 150, spread: 120 };
+
+/**
+ * Whole-hand flip: all cards gather into one stack at the centre of the hand, the stack turns
+ * 180 degrees as a unit, then spreads out into the new order. `oldCards` is the pose before the
+ * change, `newEls` are the (already rendered) cards in their final positions.
+ */
+export async function flipStack(fan: HTMLElement | null, oldCards: OldCard[], newEls: HTMLElement[]): Promise<void> {
+  cancelFlip();
+  if (prefersReducedMotion() || !oldCards.length || !newEls.length) return;
+  fan?.classList.add("flipping"); // no layout transitions, so the rects below are the final ones
+  const newRects = newEls.map((el) => toR(el.getBoundingClientRect()));
+  if (!newRects.every(valid) || !oldCards.every((o) => valid(o.rect))) { fan?.classList.remove("flipping"); return; }
+  const all = [...oldCards.map((o) => o.rect), ...newRects];
+  const cx = (Math.min(...all.map((r) => r.left)) + Math.max(...all.map((r) => r.left + r.width))) / 2;
+  const cy = (Math.min(...all.map((r) => r.top)) + Math.max(...all.map((r) => r.top + r.height))) / 2;
+  const { gather, flip, spread } = FLIP_MS;
+  const total = gather + flip + spread;
+  const t1 = gather / total, t2 = (gather + flip) / total;
+  const ease = "ease-in-out";
+  const ctr = (r: R) => ({ x: cx - (r.left + r.width / 2), y: cy - (r.top + r.height / 2) });
+  const flyers: HTMLElement[] = [];
+  const anims: Animation[] = [];
+  const hid = newEls.map((el) => { const p = el.style.visibility; el.style.visibility = "hidden"; return p; });
+  const done = () => {
+    flyers.forEach((f) => f.remove());
+    anims.forEach((a) => { try { a.cancel(); } catch { /* */ } });
+    newEls.forEach((el, i) => { el.style.visibility = hid[i]; });
+    fan?.classList.remove("flipping");
+    if (runningFlip === handle) runningFlip = null;
+  };
+  let finish: () => void = () => undefined;
+  const finished = new Promise<void>((r) => { finish = r; });
+  const handle = { cancel: () => { done(); finish(); } };
+  runningFlip = handle;
+
+  oldCards.forEach((o, i) => {
+    const f = makeFlyer(o.rect, o.el);
+    f.style.transformOrigin = "50% 50%"; f.style.filter = "none";
+    f.style.zIndex = String(1000 + i);
+    const c = ctr(o.rect);
+    const g = `translate(${c.x}px,${c.y}px)`;
+    flyers.push(f);
+    anims.push(f.animate([
+      { offset: 0, transform: "translate(0px,0px) rotate(0deg)", opacity: 1, easing: ease },
+      { offset: t1, transform: `${g} rotate(0deg)`, opacity: 1, easing: ease },
+      { offset: 0.5, transform: `${g} rotate(90deg)`, opacity: 1 },
+      { offset: 0.501, transform: `${g} rotate(90.4deg)`, opacity: 0 },
+      { offset: t2, transform: `${g} rotate(180deg)`, opacity: 0 },
+      { offset: 1, transform: `${g} rotate(180deg)`, opacity: 0 },
+    ], { duration: total, fill: "both" }));
+  });
+  newEls.forEach((el, i) => {
+    const r = newRects[i];
+    const f = makeFlyer(r, clean(el));
+    f.style.transformOrigin = "50% 50%"; f.style.filter = "none";
+    f.style.zIndex = String(1000 + i);
+    const c = ctr(r);
+    const g = `translate(${c.x}px,${c.y}px)`;
+    flyers.push(f);
+    anims.push(f.animate([
+      { offset: 0, transform: `${g} rotate(180deg)`, opacity: 0 },
+      { offset: 0.5, transform: `${g} rotate(270deg)`, opacity: 0, easing: "linear" },
+      { offset: 0.501, transform: `${g} rotate(270.4deg)`, opacity: 1 },
+      { offset: t2, transform: `${g} rotate(360deg)`, opacity: 1, easing: ease },
+      { offset: 1, transform: "translate(0px,0px) rotate(360deg)", opacity: 1 },
+    ], { duration: total, fill: "both" }));
+  });
+  void Promise.all(anims.map((a) => a.finished.catch(() => undefined))).then(() => { if (runningFlip === handle) { done(); finish(); } });
+  await finished;
 }

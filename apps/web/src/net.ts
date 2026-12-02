@@ -40,6 +40,8 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const quickPlay = () => api<{ code: string }>("/api/quickplay", { playerId: getPlayerId() });
+export const quickStartNew = (numPlayers: PlayerCount) =>
+  api<{ code: string }>("/api/quickplay", { playerId: getPlayerId(), fresh: true, numPlayers });
 export const createRoom = (isPublic: boolean, numPlayers: PlayerCount) =>
   api<{ code: string }>("/api/rooms", { playerId: getPlayerId(), isPublic, numPlayers });
 export const getRoom = (code: string) => api<RoomInfo>(`/api/rooms/${encodeURIComponent(code)}`);

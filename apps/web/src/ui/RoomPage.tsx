@@ -16,7 +16,7 @@ export function RoomPage({ code }: { code: string }) {
   useEffect(() => { (window as unknown as { __pnp?: unknown }).__pnp = g; return () => g.dispose(); }, [g]);
   const [copied, setCopied] = useState(false);
 
-  const leave = () => go("#/");
+  const leave = () => { g.stand(); go("#/"); };
   const room = g.room;
   const inGame = g.view !== null || g.queue.length > 0 || (room && room.status !== "lobby" && g.mySeat !== null);
   if (inGame) return <Table ctrl={g} onLeave={leave} />;

@@ -1,4 +1,4 @@
-import { DEFAULT_PLAYERS } from "@pnp/engine";
+import { DEFAULT_PLAYERS, type PlayerCount } from "@pnp/engine";
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
 import { generateCode } from "./util";
@@ -43,7 +43,8 @@ export class Lobby extends DurableObject<Env> {
   }
 
   /** Find or create a public room and reserve a seat for playerId. */
-  async quickplay(playerId: string): Promise<string> {
+  async quickplay(playerId: string, fresh = false, numPlayers: PlayerCount = DEFAULT_PLAYERS): Promise<string> {
+    if (fresh) return this.createRoom(playerId, numPlayers);
     const now = Date.now();
     let dirty = false;
     for (const [c, r] of Object.entries(this.rooms)) {
@@ -64,10 +65,15 @@ export class Lobby extends DurableObject<Env> {
       await this.save();
     }
 
+    return this.createRoom(playerId, DEFAULT_PLAYERS);
+  }
+
+  /** Create a brand-new public room, fill it with bots and start it right away. */
+  private async createRoom(playerId: string, numPlayers: PlayerCount): Promise<string> {
     for (let i = 0; i < 8; i++) {
       const code = generateCode();
       const stub = this.env.ROOM.get(this.env.ROOM.idFromName(code));
-      const ok = await stub.init({ code, isPublic: true, numPlayers: DEFAULT_PLAYERS, hostId: null, reservePlayerId: playerId, startNow: true });
+      const ok = await stub.init({ code, isPublic: true, numPlayers, hostId: null, reservePlayerId: playerId, startNow: true });
       if (ok) return code;
     }
     throw new Error("could not allocate room code");

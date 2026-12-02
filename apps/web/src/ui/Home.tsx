@@ -2,7 +2,7 @@ import { DEFAULT_PLAYERS, MAX_PLAYERS, MIN_PLAYERS, SUPPORTED_PLAYER_COUNTS } fr
 import type { PlayerCount } from "@pnp/engine";
 import type { BotLevel } from "@pnp/engine";
 import { useState } from "preact/hooks";
-import { createRoom, getName, quickPlay, setName } from "../net";
+import { createRoom, getName, quickPlay, quickStartNew, setName } from "../net";
 import { Wordmark } from "./Card";
 import { HowTo } from "./HowTo";
 
@@ -27,6 +27,7 @@ export function Home() {
   const [code, setCode] = useState("");
   const [np, setNp] = useState<PlayerCount>(DEFAULT_PLAYERS);
   const [pub, setPub] = useState(false);
+  const [newN, setNewN] = useState<PlayerCount>(DEFAULT_PLAYERS);
   const [soloN, setSoloN] = useState<PlayerCount>(DEFAULT_PLAYERS);
   const [level, setLevel] = useState<BotLevel>("normal");
   const [how, setHow] = useState(false);
@@ -51,8 +52,17 @@ export function Home() {
           <span>Your name</span>
           <input value={name} maxLength={20} onInput={(e) => setNameState((e.target as HTMLInputElement).value)} onBlur={commitName} autocomplete="nickname" />
         </label>
-        <button class="btn primary big" disabled={busy} onClick={() => run(quickPlay)}>Quick play</button>
-        <p class="hint">Jump into a public table. Bots keep seats warm and hand them over when you arrive.</p>
+        <div class="qp">
+          <div class="qp-opt">
+            <button class="btn primary big" disabled={busy} onClick={() => run(quickPlay)}>Quick play</button>
+            <p class="hint">Join a public game already in progress and take over a bot's seat.</p>
+          </div>
+          <div class="qp-opt">
+            <button class="btn big" disabled={busy} onClick={() => run(() => quickStartNew(newN))}>Quick start new game</button>
+            <div class="row"><span>Players</span><Seg label="Number of players (new game)" value={newN} onChange={setNewN} options={PLAYER_OPTIONS} /></div>
+            <p class="hint">Start a fresh public game with bots right now; others can drop in.</p>
+          </div>
+        </div>
       </section>
 
       <div class="grid2">

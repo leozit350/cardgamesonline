@@ -4,7 +4,7 @@ import { CardFace } from "./Card";
 
 const h = (id: number, a: number, b: number, flipped = false): HeldCard => ({ card: { id, a, b }, flipped });
 const Row = ({ cards }: { cards: HeldCard[] }) => (
-  <div class="mini-row" style="--cw:34px">{cards.map((c) => <CardFace key={c.card.id} h={c} />)}</div>
+  <div class="mini-row" style="--cw:42px">{cards.map((c, i) => <CardFace key={i} h={c} />)}</div>
 );
 
 export function HowTo({ onClose }: { onClose?: () => void }) {
@@ -12,10 +12,10 @@ export function HowTo({ onClose }: { onClose?: () => void }) {
     <div class="howto">
       <h2>How to play</h2>
       <p>Pick &amp; Play is for {MIN_PLAYERS} to {MAX_PLAYERS} players. Every card has two numbers, one at each end, and the one at the top counts. You can never reorder your hand. The aim: score the most points over all rounds (one round per player).</p>
-      <div class="ex"><Row cards={[h(1, 3, 8), h(2, 3, 5, true), h(3, 2, 9, true)]} /><span>Same card, two values: turn it around and the other number is on top.</span></div>
+      <div class="ex"><Row cards={[h(1, 3, 8), h(1, 3, 8, true)]} /><span>Same card, two values: the big number on top counts, the small one at the bottom is the other side. Turn the card around and they swap.</span></div>
 
       <h3>Each round</h3>
-      <p><b>1. Flip decision.</b> Before play, look at your hand and choose to keep it or flip the whole hand (this reverses the order and turns every card over).</p>
+      <p><b>1. Flip decision.</b> Before play, look at your hand and flip the whole hand as often as you like (this reverses the order and turns every card over), then press Ready.</p>
       <p><b>2. On your turn do one thing:</b></p>
       <ul>
         <li><b>Show</b> some neighbouring cards from your hand that form a set or a run and are stronger than the cards currently on the table. You capture the old cards (1 point each).</li>
@@ -24,7 +24,7 @@ export function HowTo({ onClose }: { onClose?: () => void }) {
       </ul>
 
       <h3>Sets and runs</h3>
-      <div class="ex"><Row cards={[h(4, 6, 7), h(5, 6, 9), h(6, 4, 6)]} /><span><b>Set:</b> the same top number (a single card counts as a set).</span></div>
+      <div class="ex"><Row cards={[h(4, 6, 7), h(5, 6, 9), h(6, 4, 6, true)]} /><span><b>Set:</b> the same top number (a single card counts as a set).</span></div>
       <div class="ex"><Row cards={[h(7, 3, 4), h(8, 4, 5), h(9, 5, 8)]} /><span><b>Run:</b> consecutive top numbers in hand order, going up or down. 2 or more cards.</span></div>
       <p><b>Strength:</b> more cards beat fewer. With the same count a set beats a run. Otherwise the higher lowest number wins. A tie does not beat.</p>
 

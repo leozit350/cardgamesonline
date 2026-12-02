@@ -45,7 +45,8 @@ export type ServerMsg =
   | { t: "pong" };
 
 /** HTTP API on the worker (all JSON, CORS-enabled):
- *  POST /api/quickplay   -> { code }   find a public room with a bot seat or create one
+ *  POST /api/quickplay   -> { code }   find a public room with a bot seat or create one;
+ *                                body {fresh: true, numPlayers?} always creates a new public bot-filled game
  *  POST /api/rooms       body { isPublic: boolean, numPlayers } -> { code }
  *  GET  /api/rooms/:code -> RoomInfo (404 if missing)
  *  GET  /api/rooms/:code/ws  (WebSocket upgrade)

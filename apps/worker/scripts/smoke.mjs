@@ -60,7 +60,12 @@ for (let i = 0; i < 40 && !(botEvents.has("handFlipped") && (botEvents.has("show
 console.log("bot events seen:", [...botEvents]);
 console.log("seats", A.seat, B.seat, "errors", A.errors.length, B.errors.length);
 for (const l of log.slice(0, 5)) console.log(l);
+// "Quick start new game": always a brand-new public room of the requested size, started at once.
+const fresh = await post("/api/quickplay", { playerId: idA, fresh: true, numPlayers: 5 });
+const finfo = await (await fetch(`${BASE}/api/rooms/${fresh.code}`)).json();
+const freshOk = fresh.code !== q.code && finfo.numPlayers === 5 && finfo.isPublic && finfo.status === "playing";
+console.log("fresh game", fresh.code, finfo.numPlayers, finfo.status, freshOk ? "ok" : "BAD");
 A.ws.close(); B.ws.close();
-const ok = A.seat !== null && B.seat !== null && A.seat !== B.seat && botEvents.has("handFlipped") && (botEvents.has("show") || botEvents.has("scout"));
+const ok = freshOk && A.seat !== null && B.seat !== null && A.seat !== B.seat && botEvents.has("handFlipped") && (botEvents.has("show") || botEvents.has("scout"));
 console.log(ok ? "SMOKE OK" : "SMOKE FAILED");
 process.exit(ok ? 0 : 1);

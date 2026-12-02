@@ -7,6 +7,7 @@ type NameOf = (seat: number, you?: boolean) => string;
 
 export function RoundResults({ v, ctrl, ev, nameOf }: { v: PlayerView; ctrl: GameController; ev: Extract<GameEvent, { type: "roundEnd" }> | null; nameOf: NameOf }) {
   const [now, setNow] = useState(Date.now());
+  const [voted, setVoted] = useState(false);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t); }, []);
   const fallback = !ev || ev.round !== v.round;
   const rows = v.seats.map((s) => {
@@ -37,7 +38,9 @@ export function RoundResults({ v, ctrl, ev, nameOf }: { v: PlayerView; ctrl: Gam
           </tbody>
         </table>
         <div class="btn-row">
-          <button class="btn primary" onClick={() => ctrl.nextRound()}>Next round{left !== null ? ` (${left})` : ""}</button>
+          {v.viewer === null
+            ? <p class="muted">The next round starts automatically.</p>
+            : <button class="btn primary" disabled={voted} onClick={() => { setVoted(true); ctrl.nextRound(); }}>{voted && ctrl.kind === "online" ? "Waiting for the others…" : `Next round${left !== null ? ` (${left})` : ""}`}</button>}
         </div>
       </div>
     </div>
@@ -69,7 +72,7 @@ export function GameOver({ v, ctrl, nameOf, onLeave }: { v: PlayerView; ctrl: Ga
           </tbody>
         </table>
         <div class="btn-row">
-          <button class="btn primary" onClick={() => ctrl.rematch()}>Rematch</button>
+          {v.viewer !== null && <button class="btn primary" onClick={() => ctrl.rematch()}>Rematch</button>}
           <button class="btn" onClick={onLeave}>Home</button>
         </div>
       </div>

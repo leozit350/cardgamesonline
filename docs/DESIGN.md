@@ -174,7 +174,7 @@ Bot design guidance:
   hand to insert. Scout & Show: toggle mode, do the scout, then the show.
   Disable illegal choices; use `isLegal` from the engine.
 - Original visual identity: card faces with the top value large and the bottom value
-  small and rotated at the bottom edge; each value 1–10 gets its own colour and simple
+  small and upright at the bottom edge; each value 1–10 gets its own colour and simple
   geometric motif (pure CSS/SVG). Pick & Play wordmark in SVG. Card back: original pattern.
   Responsive down to phone width (hand scrolls horizontally / overlaps on narrow screens).
   Light and dark themes.

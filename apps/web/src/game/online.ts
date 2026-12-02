@@ -15,6 +15,9 @@ export class OnlineGame extends Emitter implements GameController {
   connected = false;
   notFound = false;
   private conn: Connection;
+  /** A flipHand that bounced off a stale version (bots decide during the flip phase): resent once. */
+  private lastFlip: Action | null = null;
+  private retryFlip = false;
 
   constructor(public code: string) {
     super();
@@ -41,8 +44,14 @@ export class OnlineGame extends Emitter implements GameController {
         this.view = m.view;
         if (m.view.viewer !== null) this.mySeat = m.view.viewer;
         this.queue.push({ view: m.view, events: m.events });
+        if (this.retryFlip) {
+          this.retryFlip = false;
+          const me = m.view.viewer;
+          if (this.lastFlip && m.view.phase === "flip" && me !== null && !m.view.seats[me].flipDecided) this.conn.send({ t: "action", action: this.lastFlip, version: m.view.version });
+        }
         break;
       case "error":
+        if (m.code === "stale" && this.lastFlip) { this.retryFlip = true; break; }
         this.lastError = m.message;
         setTimeout(() => { if (this.lastError === m.message) { this.lastError = null; this.emit(); } }, 4000);
         break;
@@ -62,6 +71,8 @@ export class OnlineGame extends Emitter implements GameController {
   config(numPlayers: PlayerCount) { this.conn.send({ t: "config", numPlayers }); }
   start() { this.conn.send({ t: "start" }); }
   send(action: Action) {
+    this.lastFlip = action.type === "flipHand" ? action : null;
+    this.retryFlip = false;
     return this.conn.send({ t: "action", action, version: this.view?.version ?? 0 });
   }
   nextRound() { this.conn.send({ t: "nextRound" }); }
