@@ -1,6 +1,8 @@
 // Shared contracts for Pick & Play. Engine, worker and web all build against
 // these types. Change them only deliberately: all three packages depend on them.
 
+import type { PlayerCount } from "./playerCounts";
+
 /** A physical card. `a` < `b` always; the card is identified by `id`. */
 export interface Card {
   id: number; // 0..44, stable for the whole game
@@ -44,14 +46,14 @@ export interface PlayerState {
 }
 
 export interface GameConfig {
-  numPlayers: 3 | 4 | 5;
+  numPlayers: PlayerCount;
   seed: number; // deterministic RNG seed (uint32)
 }
 
 export interface GameState {
   config: GameConfig;
   round: number; // 0-based
-  totalRounds: number; // = numPlayers
+  totalRounds: number; // PLAYER_COUNT_RULES[n].rounds
   phase: Phase;
   startSeat: number; // who starts this round
   turn: number; // seat whose turn it is (meaningful in "play")

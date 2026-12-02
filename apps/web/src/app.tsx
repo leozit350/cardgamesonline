@@ -1,4 +1,5 @@
 import type { BotLevel } from "@pnp/engine";
+import { DEFAULT_PLAYERS, isPlayerCount } from "@pnp/engine";
 import { useEffect, useState } from "preact/hooks";
 import { Home } from "./ui/Home";
 import { RoomPage } from "./ui/RoomPage";
@@ -21,9 +22,9 @@ export function App() {
   if (parts[0] === "room" && parts[1]) return <RoomPage key={parts[1].toUpperCase()} code={parts[1].toUpperCase()} />;
   if (parts[0] === "solo") {
     const q = new URLSearchParams(query);
-    const n = Number(q.get("n")) as 3 | 4 | 5;
+    const n = Number(q.get("n"));
     const lv = (q.get("level") as BotLevel) || "normal";
-    return <SoloPage key={hash} n={[3, 4, 5].includes(n) ? n : 4} level={lv} />;
+    return <SoloPage key={hash} n={isPlayerCount(n) ? n : DEFAULT_PLAYERS} level={lv} />;
   }
   return <Home />;
 }

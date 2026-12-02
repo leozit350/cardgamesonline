@@ -1,3 +1,4 @@
+import type { PlayerCount } from "../src/playerCounts";
 import { describe, expect, it } from "vitest";
 import {
   applyAction, beats, classifyShow, createGame, isLegal, legalActions, makeDeck, startNextRound, totals, viewFor, RuleError, topValue, mulberry32,
@@ -54,7 +55,7 @@ describe("classify / beats", () => {
   });
 });
 
-function fresh(n: 3 | 4 | 5 = 3) {
+function fresh(n: PlayerCount = 3) {
   return createGame({ numPlayers: n, seed: 1 }).state;
 }
 

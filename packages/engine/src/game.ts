@@ -1,6 +1,7 @@
 import type { Action, ApplyResult, GameConfig, GameEvent, GameState, HeldCard, PlayerState } from "./types";
 import { clone } from "./clone";
 import { deckFor } from "./deck";
+import { PLAYER_COUNT_RULES, isPlayerCount } from "./playerCounts";
 import { makeRng, shuffle } from "./rng";
 import {
   RuleError,
@@ -36,7 +37,7 @@ function dealRound(prev: GameState | null, config: GameConfig, round: number): A
   const state: GameState = {
     config: { ...config },
     round,
-    totalRounds: n,
+    totalRounds: PLAYER_COUNT_RULES[n].rounds,
     phase: "flip",
     startSeat,
     turn: startSeat,
@@ -53,7 +54,7 @@ function dealRound(prev: GameState | null, config: GameConfig, round: number): A
 }
 
 export function createGame(config: GameConfig): ApplyResult {
-  if (![3, 4, 5].includes(config.numPlayers)) throw new RuleError("bad_config", "numPlayers must be 3, 4 or 5");
+  if (!isPlayerCount(config.numPlayers)) throw new RuleError("bad_config", "unsupported player count");
   return dealRound(null, config, 0);
 }
 

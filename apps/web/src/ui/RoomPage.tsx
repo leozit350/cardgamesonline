@@ -1,3 +1,4 @@
+import { SUPPORTED_PLAYER_COUNTS } from "@pnp/engine";
 import { useRerender } from "./hooks";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { OnlineGame } from "../game/online";
@@ -67,7 +68,7 @@ export function RoomPage({ code }: { code: string }) {
           <div class="host-controls">
             <div class="row"><span>Players</span>
               <div class="seg" role="radiogroup" aria-label="Number of players">
-                {([3, 4, 5] as const).map((n) => <button key={n} role="radio" aria-checked={room.numPlayers === n} class={room.numPlayers === n ? "on" : ""} onClick={() => g.config(n)}>{n}</button>)}
+                {SUPPORTED_PLAYER_COUNTS.map((n) => <button key={n} role="radio" aria-checked={room.numPlayers === n} class={room.numPlayers === n ? "on" : ""} onClick={() => g.config(n)}>{n}</button>)}
               </div>
             </div>
             <button class="btn primary big" onClick={() => g.start()}>Start game</button>

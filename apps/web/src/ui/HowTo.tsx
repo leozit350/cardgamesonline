@@ -1,3 +1,4 @@
+import { MAX_PLAYERS, MIN_PLAYERS } from "@pnp/engine";
 import type { HeldCard } from "@pnp/engine";
 import { CardFace } from "./Card";
 
@@ -10,7 +11,7 @@ export function HowTo({ onClose }: { onClose?: () => void }) {
   return (
     <div class="howto">
       <h2>How to play</h2>
-      <p>Pick &amp; Play is for 3 to 5 players. Every card has two numbers, one at each end, and the one at the top counts. You can never reorder your hand. The aim: score the most points over all rounds (one round per player).</p>
+      <p>Pick &amp; Play is for {MIN_PLAYERS} to {MAX_PLAYERS} players. Every card has two numbers, one at each end, and the one at the top counts. You can never reorder your hand. The aim: score the most points over all rounds (one round per player).</p>
       <div class="ex"><Row cards={[h(1, 3, 8), h(2, 3, 5, true), h(3, 2, 9, true)]} /><span>Same card, two values: turn it around and the other number is on top.</span></div>
 
       <h3>Each round</h3>

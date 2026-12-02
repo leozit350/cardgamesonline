@@ -1,4 +1,5 @@
 import type { Card } from "./types";
+import { PLAYER_COUNT_RULES, isPlayerCount } from "./playerCounts";
 
 /** All 45 cards: one per unordered pair a<b of values 1..10. */
 export function makeDeck(): Card[] {
@@ -8,10 +9,8 @@ export function makeDeck(): Card[] {
   return cards;
 }
 
-/** Cards used for a given player count (3: no 10s, 4: no 9/10 card, 5: all). */
+/** Cards used for a given player count (see PLAYER_COUNT_RULES). */
 export function deckFor(numPlayers: number): Card[] {
-  const all = makeDeck();
-  if (numPlayers === 3) return all.filter((c) => c.b !== 10);
-  if (numPlayers === 4) return all.filter((c) => !(c.a === 9 && c.b === 10));
-  return all;
+  if (!isPlayerCount(numPlayers)) throw new Error(`unsupported player count ${numPlayers}`);
+  return makeDeck().filter(PLAYER_COUNT_RULES[numPlayers].keepCard);
 }

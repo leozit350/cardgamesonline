@@ -1,3 +1,4 @@
+import { DEFAULT_PLAYERS } from "@pnp/engine";
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
 import { generateCode } from "./util";
@@ -66,7 +67,7 @@ export class Lobby extends DurableObject<Env> {
     for (let i = 0; i < 8; i++) {
       const code = generateCode();
       const stub = this.env.ROOM.get(this.env.ROOM.idFromName(code));
-      const ok = await stub.init({ code, isPublic: true, numPlayers: 4, hostId: null, reservePlayerId: playerId, startNow: true });
+      const ok = await stub.init({ code, isPublic: true, numPlayers: DEFAULT_PLAYERS, hostId: null, reservePlayerId: playerId, startNow: true });
       if (ok) return code;
     }
     throw new Error("could not allocate room code");

@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
-import { applyAction, chooseBotAction, createGame, legalActions, startNextRound, viewFor } from "@pnp/engine";
-import type { Action, ApplyResult, ClientMsg, GameEvent, GameState, RoomInfo, SeatInfo, ServerMsg } from "@pnp/engine";
+import { SUPPORTED_PLAYER_COUNTS, isPlayerCount, applyAction, chooseBotAction, createGame, legalActions, startNextRound, viewFor } from "@pnp/engine";
+import type { PlayerCount, Action, ApplyResult, ClientMsg, GameEvent, GameState, RoomInfo, SeatInfo, ServerMsg } from "@pnp/engine";
 import type { Env } from "./env";
 import type { LobbySummary } from "./lobby";
 import { sanitizeText, validPlayerId } from "./util";
@@ -25,7 +25,7 @@ interface Timer { kind: "bot" | "takeover" | "advance" | "idle" | "resv" | "auto
 interface Meta {
   code: string;
   isPublic: boolean;
-  numPlayers: 3 | 4 | 5;
+  numPlayers: PlayerCount;
   hostId: string | null;
   status: "lobby" | "playing" | "finished";
   seats: SeatRec[];
@@ -38,7 +38,7 @@ interface Att { hello: boolean; playerId: string; name: string; seat: number | n
 export interface InitOpts {
   code: string;
   isPublic: boolean;
-  numPlayers: 3 | 4 | 5;
+  numPlayers: PlayerCount;
   hostId: string | null;
   reservePlayerId: string | null;
   startNow: boolean;
@@ -216,7 +216,7 @@ export class Room extends DurableObject<Env> {
         if (m.status !== "lobby") return this.err(ws, "bad_phase", "Game already started");
         if (m.hostId !== a.playerId) return this.err(ws, "not_host", "Only the host can do that");
         const n = (msg as any).numPlayers;
-        if (n !== 3 && n !== 4 && n !== 5) return this.err(ws, "bad_config", "numPlayers must be 3, 4 or 5");
+        if (!isPlayerCount(n)) return this.err(ws, "bad_config", `numPlayers must be one of ${SUPPORTED_PLAYER_COUNTS.join(", ")}`);
         if (!this.resize(n)) return this.err(ws, "too_many_players", "Too many players seated for that size");
         this.afterSeatChange();
         return;
@@ -382,7 +382,7 @@ export class Room extends DurableObject<Env> {
     this.reportLobby();
   }
 
-  private resize(n: 3 | 4 | 5): boolean {
+  private resize(n: PlayerCount): boolean {
     const m = this.meta!;
     if (n === m.numPlayers) return true;
     if (n > m.numPlayers) {

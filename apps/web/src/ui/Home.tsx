@@ -1,3 +1,5 @@
+import { DEFAULT_PLAYERS, MAX_PLAYERS, MIN_PLAYERS, SUPPORTED_PLAYER_COUNTS } from "@pnp/engine";
+import type { PlayerCount } from "@pnp/engine";
 import type { BotLevel } from "@pnp/engine";
 import { useState } from "preact/hooks";
 import { createRoom, getName, quickPlay, setName } from "../net";
@@ -16,14 +18,16 @@ function Seg<T extends string | number>({ value, options, onChange, label }: { v
   );
 }
 
+const PLAYER_OPTIONS = SUPPORTED_PLAYER_COUNTS.map((v) => ({ v, t: String(v) }));
+
 export function Home() {
   const [name, setNameState] = useState(getName());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [code, setCode] = useState("");
-  const [np, setNp] = useState<3 | 4 | 5>(4);
+  const [np, setNp] = useState<PlayerCount>(DEFAULT_PLAYERS);
   const [pub, setPub] = useState(false);
-  const [soloN, setSoloN] = useState<3 | 4 | 5>(4);
+  const [soloN, setSoloN] = useState<PlayerCount>(DEFAULT_PLAYERS);
   const [level, setLevel] = useState<BotLevel>("normal");
   const [how, setHow] = useState(false);
 
@@ -39,7 +43,7 @@ export function Home() {
     <main class="screen home">
       <div class="hero">
         <Wordmark height={64} />
-        <p class="tag">A quick card game for 3 to 5 players. Play online with friends or drop in with bots.</p>
+        <p class="tag">A quick card game for {MIN_PLAYERS} to {MAX_PLAYERS} players. Play online with friends or drop in with bots.</p>
       </div>
 
       <section class="card-panel">
@@ -54,7 +58,7 @@ export function Home() {
       <div class="grid2">
         <section class="card-panel">
           <h2>Private room</h2>
-          <div class="row"><span>Players</span><Seg label="Number of players" value={np} onChange={setNp} options={[{ v: 3, t: "3" }, { v: 4, t: "4" }, { v: 5, t: "5" }]} /></div>
+          <div class="row"><span>Players</span><Seg label="Number of players" value={np} onChange={setNp} options={PLAYER_OPTIONS} /></div>
           <div class="row"><span>Visibility</span><Seg label="Visibility" value={pub ? "public" : "private"} onChange={(x) => setPub(x === "public")} options={[{ v: "private", t: "Private" }, { v: "public", t: "Public" }]} /></div>
           <button class="btn" disabled={busy} onClick={() => run(() => createRoom(pub, np))}>Create room</button>
           <form class="join" onSubmit={(e) => { e.preventDefault(); const c = code.trim().toUpperCase(); if (c) go(`#/room/${c}`); }}>
@@ -65,7 +69,7 @@ export function Home() {
 
         <section class="card-panel">
           <h2>Play solo</h2>
-          <div class="row"><span>Players</span><Seg label="Number of players (solo)" value={soloN} onChange={setSoloN} options={[{ v: 3, t: "3" }, { v: 4, t: "4" }, { v: 5, t: "5" }]} /></div>
+          <div class="row"><span>Players</span><Seg label="Number of players (solo)" value={soloN} onChange={setSoloN} options={PLAYER_OPTIONS} /></div>
           <div class="row"><span>Bots</span><Seg<BotLevel> label="Bot level" value={level} onChange={setLevel} options={[{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }]} /></div>
           <button class="btn" onClick={() => { commitName(); go(`#/solo?n=${soloN}&level=${level}`); }}>Start solo game</button>
           <p class="hint">Runs right in your browser, no server needed.</p>

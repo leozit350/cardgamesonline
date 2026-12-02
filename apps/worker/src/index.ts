@@ -10,6 +10,7 @@
 // (30 s) before it opens the WebSocket. CORS origins come from env ALLOWED_ORIGINS
 // (comma separated, "*" allowed). Durable Objects: Room (one per code), Lobby (singleton).
 
+import { DEFAULT_PLAYERS, isPlayerCount } from "@pnp/engine";
 import type { Env } from "./env";
 import { CODE_RE, generateCode, originAllowed, validPlayerId } from "./util";
 
@@ -64,8 +65,8 @@ export default {
       if (path === "/api/rooms" && req.method === "POST") {
         const body = await readBody(req);
         if (!validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
-        const n = body.numPlayers === undefined ? 4 : body.numPlayers;
-        if (n !== 3 && n !== 4 && n !== 5) return json({ error: "bad_num_players" }, 400, cors);
+        const n = body.numPlayers === undefined ? DEFAULT_PLAYERS : body.numPlayers;
+        if (!isPlayerCount(n)) return json({ error: "bad_num_players" }, 400, cors);
         const isPublic = body.isPublic === true;
         for (let i = 0; i < 8; i++) {
           const code = generateCode();

@@ -1,3 +1,4 @@
+import type { PlayerCount } from "@pnp/engine";
 import type { Action, PlayerView, RoomInfo, SeatInfo, ServerMsg } from "@pnp/engine";
 import { Connection, getPlayerId } from "../net";
 import { Emitter, type ChatLine, type GameController, type Update } from "./controller";
@@ -58,7 +59,7 @@ export class OnlineGame extends Emitter implements GameController {
 
   sit(seat: number) { this.conn.send({ t: "sit", seat }); }
   stand() { this.conn.send({ t: "stand" }); }
-  config(numPlayers: 3 | 4 | 5) { this.conn.send({ t: "config", numPlayers }); }
+  config(numPlayers: PlayerCount) { this.conn.send({ t: "config", numPlayers }); }
   start() { this.conn.send({ t: "start" }); }
   send(action: Action) {
     return this.conn.send({ t: "action", action, version: this.view?.version ?? 0 });

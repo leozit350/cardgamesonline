@@ -1,3 +1,4 @@
+import type { PlayerCount } from "@pnp/engine";
 import {
   applyAction, chooseBotAction, createGame, startNextRound, viewFor,
   type Action, type BotLevel, type GameEvent, type GameState, type PlayerView, type SeatInfo,
@@ -21,7 +22,7 @@ export class SoloGame extends Emitter implements GameController {
   private disposed = false;
   private botDelay = 1000;
 
-  constructor(public numPlayers: 3 | 4 | 5, public level: BotLevel) {
+  constructor(public numPlayers: PlayerCount, public level: BotLevel) {
     super();
     const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
     this.seats = Array.from({ length: numPlayers }, (_, i) => i === 0
