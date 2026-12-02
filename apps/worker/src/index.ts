@@ -70,7 +70,7 @@ export default {
         for (let i = 0; i < 8; i++) {
           const code = generateCode();
           const room = env.ROOM.get(env.ROOM.idFromName(code));
-          const ok = await room.init({ code, isPublic, numPlayers: n, hostId: isPublic ? null : body.playerId, reservePlayerId: body.playerId, startNow: false });
+          const ok = await room.init({ code, isPublic, numPlayers: n, hostId: body.playerId, reservePlayerId: body.playerId, startNow: false });
           if (ok) return json({ code }, 200, cors);
         }
         return json({ error: "no_code" }, 503, cors);

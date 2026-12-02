@@ -5,8 +5,9 @@ import type { Env } from "./env";
 import type { LobbySummary } from "./lobby";
 import { sanitizeText, validPlayerId } from "./util";
 
-const TAKEOVER_MS = 45_000;
-const ADVANCE_MS = 8_000;
+const DEFAULT_TAKEOVER_MS = 45_000;
+const DEFAULT_ADVANCE_MS = 8_000;
+const DEFAULT_AUTOSTART_MS = 20_000;
 const IDLE_MS = 10 * 60_000;
 const RESERVE_MS = 30_000;
 const MAX_SOCKETS = 40;
@@ -20,7 +21,7 @@ interface SeatRec {
   botLevel: "easy" | "normal" | "hard";
 }
 interface Reservation { playerId: string; seat: number; expires: number }
-interface Timer { kind: "bot" | "takeover" | "advance" | "idle" | "resv"; at: number; seat?: number }
+interface Timer { kind: "bot" | "takeover" | "advance" | "idle" | "resv" | "autostart"; at: number; seat?: number }
 interface Meta {
   code: string;
   isPublic: boolean;
@@ -75,6 +76,14 @@ export class Room extends DurableObject<Env> {
       this.state = (await ctx.storage.get<GameState | null>("state")) ?? null;
     });
   }
+
+  private ms(v: string | undefined, def: number): number {
+    const n = Number(v);
+    return v !== undefined && Number.isFinite(n) && n >= 0 ? n : def;
+  }
+  private get takeoverMs() { return this.ms(this.env.TAKEOVER_MS, DEFAULT_TAKEOVER_MS); }
+  private get advanceMs() { return this.ms(this.env.ADVANCE_MS, DEFAULT_ADVANCE_MS); }
+  private get autostartMs() { return this.ms(this.env.AUTOSTART_MS, DEFAULT_AUTOSTART_MS); }
 
   // ------------------------------------------------------------ RPC
 
@@ -163,7 +172,7 @@ export class Room extends DurableObject<Env> {
     if (a.hello && a.seat !== null && !this.hasOpenSocket(a.playerId, ws)) {
       const seat = m.seats[a.seat];
       if (seat && seat.kind === "human" && seat.playerId === a.playerId && !m.timers.some((t) => t.kind === "takeover" && t.seat === a.seat)) {
-        this.addTimer({ kind: "takeover", at: Date.now() + TAKEOVER_MS, seat: a.seat });
+        this.addTimer({ kind: "takeover", at: Date.now() + this.takeoverMs, seat: a.seat });
       }
     }
     this.broadcastRoom(ws);
@@ -310,11 +319,11 @@ export class Room extends DurableObject<Env> {
     if (seat !== null) this.seatHuman(seat, pid, name);
     const att: Att = { hello: true, playerId: pid, name, seat };
     ws.serializeAttachment(att);
-    if (!m.isPublic && m.hostId === null && seat !== null) m.hostId = pid;
+    if (m.hostId === null && seat !== null) m.hostId = pid;
 
     this.send(ws, { t: "welcome", you: { playerId: pid, seat }, room: this.roomInfo() });
     if (this.state) this.send(ws, { t: "state", view: viewFor(this.state, seat), events: [] });
-    this.broadcastRoom(ws);
+    this.broadcastRoom();
     this.reportLobby();
   }
 
@@ -336,7 +345,7 @@ export class Room extends DurableObject<Env> {
     m.timers = m.timers.filter((t) => !(t.kind === "takeover" && t.seat === seat));
     m.reservations = m.reservations.filter((r) => r.seat !== seat && r.playerId !== playerId);
     this.setSocketSeat(playerId, seat);
-    if (!m.isPublic && m.hostId === null) m.hostId = playerId;
+    if (m.hostId === null) m.hostId = playerId;
   }
 
   /** Hand the seat to a bot. forget=true means the human gave it up (no reclaim). */
@@ -355,7 +364,6 @@ export class Room extends DurableObject<Env> {
 
   private reassignHost(leaving: string) {
     const m = this.meta!;
-    if (m.isPublic) return;
     const humans = m.seats.filter((s) => s.kind === "human" && s.playerId !== leaving);
     const connected = humans.find((s) => s.playerId && this.hasOpenSocket(s.playerId));
     m.hostId = (connected ?? humans[0])?.playerId ?? null;
@@ -397,7 +405,7 @@ export class Room extends DurableObject<Env> {
       // Re-arm takeover timers for moved humans who are disconnected.
       m.seats.forEach((s, i) => {
         if (s.kind === "human" && s.playerId && !this.hasOpenSocket(s.playerId) && !m.timers.some((t) => t.kind === "takeover" && t.seat === i)) {
-          this.addTimer({ kind: "takeover", at: Date.now() + TAKEOVER_MS, seat: i });
+          this.addTimer({ kind: "takeover", at: Date.now() + this.takeoverMs, seat: i });
         }
       });
     }
@@ -478,7 +486,11 @@ export class Room extends DurableObject<Env> {
     m.timers = m.timers.filter((t) => t.kind !== "bot");
     const s = this.state;
     if (!s || s.phase !== "roundEnd") m.timers = m.timers.filter((t) => t.kind !== "advance");
-    else if (!m.timers.some((t) => t.kind === "advance")) this.addTimer({ kind: "advance", at: now + ADVANCE_MS });
+    else if (!m.timers.some((t) => t.kind === "advance")) this.addTimer({ kind: "advance", at: now + this.advanceMs });
+    const humans = m.seats.some((x) => x.kind === "human");
+    if (m.isPublic && m.status === "lobby" && humans) {
+      if (!m.timers.some((t) => t.kind === "autostart")) this.addTimer({ kind: "autostart", at: now + this.autostartMs });
+    } else m.timers = m.timers.filter((t) => t.kind !== "autostart");
     if (sockets > 0) {
       m.timers = m.timers.filter((t) => t.kind !== "idle");
       if (this.botSeatToAct() >= 0) {
@@ -515,6 +527,14 @@ export class Room extends DurableObject<Env> {
           }
           break;
         }
+        case "autostart":
+          if (m.status === "lobby" && m.seats.some((x) => x.kind === "human")) {
+            const r = this.startGame();
+            this.broadcastState(r.events);
+            this.broadcastRoom();
+            this.reportLobby();
+          }
+          break;
         case "resv":
           this.purgeReservations();
           this.reportLobby();
@@ -570,7 +590,7 @@ export class Room extends DurableObject<Env> {
       if (s.kind === "bot") base.botLevel = s.botLevel;
       return base;
     });
-    return { code: m.code, isPublic: m.isPublic, numPlayers: m.numPlayers, hostId: m.isPublic ? null : m.hostId, status: m.status, seats, spectators: socks.filter((a) => a.seat === null).length };
+    return { code: m.code, isPublic: m.isPublic, numPlayers: m.numPlayers, hostId: m.hostId, status: m.status, seats, spectators: socks.filter((a) => a.seat === null).length };
   }
 
   private send(ws: WebSocket, msg: ServerMsg) {
@@ -584,7 +604,10 @@ export class Room extends DurableObject<Env> {
   private broadcastRoom(exclude?: WebSocket) {
     if (!this.meta) return;
     const room = this.roomInfo(exclude);
-    for (const w of this.openSockets(exclude)) if (this.att(w).hello) this.send(w, { t: "room", room });
+    for (const w of this.openSockets(exclude)) {
+      const a = this.att(w);
+      if (a.hello) this.send(w, { t: "room", room, youSeat: a.seat });
+    }
   }
 
   private broadcastState(events: GameEvent[]) {

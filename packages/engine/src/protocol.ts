@@ -37,7 +37,7 @@ export type ClientMsg =
 
 export type ServerMsg =
   | { t: "welcome"; you: { playerId: string; seat: number | null }; room: RoomInfo }
-  | { t: "room"; room: RoomInfo } // seat/status changes
+  | { t: "room"; room: RoomInfo; youSeat: number | null } // seat/status changes; youSeat = recipient's seat (null = spectator)
   | { t: "state"; view: PlayerView; events: GameEvent[] } // events that led to this view (may be empty on resync)
   | { t: "error"; code: string; message: string }
   | { t: "chat"; from: string; text: string; at: number }

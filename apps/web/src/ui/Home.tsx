@@ -1,0 +1,85 @@
+import type { BotLevel } from "@pnp/engine";
+import { useState } from "preact/hooks";
+import { createRoom, getName, quickPlay, setName } from "../net";
+import { Wordmark } from "./Card";
+import { HowTo } from "./HowTo";
+
+export const go = (hash: string) => { location.hash = hash; };
+
+function Seg<T extends string | number>({ value, options, onChange, label }: { value: T; options: { v: T; t: string }[]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div class="seg" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button key={String(o.v)} type="button" role="radio" aria-checked={o.v === value} class={o.v === value ? "on" : ""} onClick={() => onChange(o.v)}>{o.t}</button>
+      ))}
+    </div>
+  );
+}
+
+export function Home() {
+  const [name, setNameState] = useState(getName());
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [code, setCode] = useState("");
+  const [np, setNp] = useState<3 | 4 | 5>(4);
+  const [pub, setPub] = useState(false);
+  const [soloN, setSoloN] = useState<3 | 4 | 5>(4);
+  const [level, setLevel] = useState<BotLevel>("normal");
+  const [how, setHow] = useState(false);
+
+  const commitName = () => { const n = name.trim() || "Guest"; setNameState(n); setName(n); };
+  const run = async (f: () => Promise<{ code: string }>) => {
+    commitName(); setBusy(true); setErr("");
+    try { const r = await f(); go(`#/room/${r.code}`); }
+    catch (e) { setErr(e instanceof Error && e.message !== "Failed to fetch" ? e.message : "Could not reach the game server. Try solo mode, or check your connection."); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <main class="screen home">
+      <div class="hero">
+        <Wordmark height={64} />
+        <p class="tag">A quick card game for 3 to 5 players. Play online with friends or drop in with bots.</p>
+      </div>
+
+      <section class="card-panel">
+        <label class="field">
+          <span>Your name</span>
+          <input value={name} maxLength={20} onInput={(e) => setNameState((e.target as HTMLInputElement).value)} onBlur={commitName} autocomplete="nickname" />
+        </label>
+        <button class="btn primary big" disabled={busy} onClick={() => run(quickPlay)}>Quick play</button>
+        <p class="hint">Jump into a public table. Bots keep seats warm and hand them over when you arrive.</p>
+      </section>
+
+      <div class="grid2">
+        <section class="card-panel">
+          <h2>Private room</h2>
+          <div class="row"><span>Players</span><Seg label="Number of players" value={np} onChange={setNp} options={[{ v: 3, t: "3" }, { v: 4, t: "4" }, { v: 5, t: "5" }]} /></div>
+          <div class="row"><span>Visibility</span><Seg label="Visibility" value={pub ? "public" : "private"} onChange={(x) => setPub(x === "public")} options={[{ v: "private", t: "Private" }, { v: "public", t: "Public" }]} /></div>
+          <button class="btn" disabled={busy} onClick={() => run(() => createRoom(pub, np))}>Create room</button>
+          <form class="join" onSubmit={(e) => { e.preventDefault(); const c = code.trim().toUpperCase(); if (c) go(`#/room/${c}`); }}>
+            <input value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value.toUpperCase())} placeholder="Room code" maxLength={8} aria-label="Room code" />
+            <button class="btn" type="submit" disabled={!code.trim()}>Join</button>
+          </form>
+        </section>
+
+        <section class="card-panel">
+          <h2>Play solo</h2>
+          <div class="row"><span>Players</span><Seg label="Number of players (solo)" value={soloN} onChange={setSoloN} options={[{ v: 3, t: "3" }, { v: 4, t: "4" }, { v: 5, t: "5" }]} /></div>
+          <div class="row"><span>Bots</span><Seg<BotLevel> label="Bot level" value={level} onChange={setLevel} options={[{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }]} /></div>
+          <button class="btn" onClick={() => { commitName(); go(`#/solo?n=${soloN}&level=${level}`); }}>Start solo game</button>
+          <p class="hint">Runs right in your browser, no server needed.</p>
+        </section>
+      </div>
+
+      {err && <p class="error" role="alert">{err}</p>}
+
+      <button class="btn ghost" onClick={() => setHow(!how)} aria-expanded={how}>{how ? "Hide rules" : "How to play"}</button>
+      {how && <section class="card-panel"><HowTo /></section>}
+      <footer class="foot">
+        <p>Pick &amp; Play is an unofficial fan re-implementation of the rules of the card game SCOUT (by Kei Kajino, Oink Games). Not affiliated with or endorsed by them. All art is original.</p>
+        <p>AI coding tools were used extensively in building this project.</p>
+      </footer>
+    </main>
+  );
+}
