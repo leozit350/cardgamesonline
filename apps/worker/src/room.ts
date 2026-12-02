@@ -26,7 +26,10 @@ interface SeatRec {
   away?: boolean;
 }
 interface Reservation { playerId: string; seat: number; expires: number }
-interface Timer { kind: "bot" | "takeover" | "advance" | "idle" | "resv" | "autostart" | "afk"; at: number; seat?: number }
+interface Timer { kind: "bot" | "takeover" | "advance" | "idle" | "resv" | "autostart" | "afk"; at: number; seat?: number; v?: number }
+
+/** Alarms can fire a little before their scheduled time in production; treat timers this close as due. */
+const ALARM_SLACK_MS = 50;
 interface Meta {
   code: string;
   isPublic: boolean;
@@ -528,8 +531,11 @@ export class Room extends DurableObject<Env> {
     if (!m) return;
     const now = Date.now();
     const sockets = this.openSockets(exclude).length;
-    m.timers = m.timers.filter((t) => t.kind !== "bot");
     const s = this.state;
+    // Keep a pending bot timer for the same game version; re-creating it on every commit would
+    // push it forward forever when alarms fire slightly early.
+    const keepBot = m.timers.find((t) => t.kind === "bot" && t.v === s?.version);
+    m.timers = m.timers.filter((t) => t.kind !== "bot");
     if (!s || s.phase !== "roundEnd") m.timers = m.timers.filter((t) => t.kind !== "advance");
     else if (!m.timers.some((t) => t.kind === "advance")) this.addTimer({ kind: "advance", at: now + this.advanceMs });
     this.syncAfkTimers(now);
@@ -540,8 +546,11 @@ export class Room extends DurableObject<Env> {
     if (sockets > 0) {
       m.timers = m.timers.filter((t) => t.kind !== "idle");
       if (this.botSeatToAct() >= 0) {
-        const delay = s!.phase === "flip" ? 250 + Math.random() * 150 : botDelayMs(this.lastEvents, this.lastActorWasBot);
-        this.addTimer({ kind: "bot", at: now + delay });
+        if (keepBot) this.addTimer(keepBot);
+        else {
+          const delay = s!.phase === "flip" ? 250 + Math.random() * 150 : botDelayMs(this.lastEvents, this.lastActorWasBot);
+          this.addTimer({ kind: "bot", at: now + delay, v: s!.version });
+        }
       }
     } else if (!m.timers.some((t) => t.kind === "idle")) {
       this.addTimer({ kind: "idle", at: now + IDLE_MS });
@@ -577,8 +586,8 @@ export class Room extends DurableObject<Env> {
     const m = this.meta;
     if (!m) return;
     const now = Date.now();
-    const due = m.timers.filter((t) => t.at <= now);
-    m.timers = m.timers.filter((t) => t.at > now);
+    const due = m.timers.filter((t) => t.at <= now + ALARM_SLACK_MS);
+    m.timers = m.timers.filter((t) => t.at > now + ALARM_SLACK_MS);
     for (const t of due) {
       switch (t.kind) {
         case "bot":

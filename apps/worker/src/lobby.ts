@@ -18,6 +18,12 @@ export interface LobbySummary {
 const STALE_MS = 15 * 60 * 1000;
 
 /** Singleton registry of public rooms (idFromName("lobby")). */
+/** Quick play only joins rooms with a free (bot) seat and at least one connected human;
+ * rooms whose humans have all left are left alone (they get cleaned up when idle). */
+function isJoinable(r: { status: string; openSeats: number; online?: number }): boolean {
+  return (r.status === "lobby" || r.status === "playing") && r.openSeats > 0 && (r.online ?? 0) > 0;
+}
+
 export class Lobby extends DurableObject<Env> {
   private rooms: Record<string, LobbySummary> = {};
 
@@ -51,7 +57,7 @@ export class Lobby extends DurableObject<Env> {
     for (const r of Object.values(this.rooms)) {
       if (now - r.updatedAt > STALE_MS) continue;
       playersOnline += r.online ?? 0;
-      if ((r.status === "lobby" || r.status === "playing") && r.openSeats > 0) joinable++;
+      if (isJoinable(r)) joinable++;
     }
     return { joinable, playersOnline };
   }
@@ -67,8 +73,8 @@ export class Lobby extends DurableObject<Env> {
     if (dirty) await this.save();
 
     const candidates = Object.values(this.rooms)
-      .filter((r) => (r.status === "lobby" || r.status === "playing") && r.openSeats > 0)
-      .sort((a, b) => b.humanCount - a.humanCount || b.updatedAt - a.updatedAt);
+      .filter(isJoinable)
+      .sort((a, b) => (b.online ?? 0) - (a.online ?? 0) || b.updatedAt - a.updatedAt);
     for (const c of candidates) {
       const stub = this.env.ROOM.get(this.env.ROOM.idFromName(c.code));
       let ok = false;
