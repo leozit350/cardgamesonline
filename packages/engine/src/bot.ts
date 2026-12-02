@@ -40,6 +40,7 @@ interface Ctx {
   hand: HeldCard[];
   active: ActiveShow | null;
   n: number;
+  limited: boolean; // 2-player variant: scouts cost chips, give no token, same player keeps moving
   cardW: number;
   oppSizes: number[];
   pBeat: (cards: HeldCard[]) => number;
@@ -183,7 +184,7 @@ function showValue(ctx: Ctx, hand: HeldCard[], start: number, end: number, captu
   // a beaten show hands its cards to someone else
   u -= len * p * 0.9;
   // an unbeaten show gets scouted (tokens) and may end the round with us exempt from the penalty
-  u += (1 - p) * (Math.min(len, ctx.n - 1) * 0.7 + rest.length * 0.4);
+  u += (1 - p) * ((ctx.limited ? 0 : Math.min(len, ctx.n - 1) * 0.7) + rest.length * 0.4);
   return u;
 }
 
@@ -195,16 +196,16 @@ function buildOptions(ctx: Ctx, scoutShowAvailable: boolean): Opt[] {
     const sv = showValue(ctx, hand, start, end, cur ? cur.length : 0);
     out.push({ action: { type: "show", start, end }, score: sv });
   }
-  if (active && canScoutFrom(active, seat)) {
+  if (active && canScoutFrom(active, seat) && (!ctx.limited || ctx.view.seats[seat].scoutChips > 0)) {
     const nextSeat = (seat + 1) % ctx.n;
     for (const fromEnd of ["left", "right"] as const) {
       const remaining = showAfterScout(active, fromEnd);
       const rem = remaining.length > 0 ? remaining : null;
-      const ends = nextSeat === active.owner;
+      const ends = !ctx.limited && nextSeat === active.owner;
       for (const flip of [false, true]) {
         for (let insertAt = 0; insertAt <= hand.length; insertAt++) {
           const nh = handAfterScout(hand, active, fromEnd, flip, insertAt);
-          const scoutScore = -0.8 + evalHand(ctx, nh, ends) - evalHand(ctx, hand, ends);
+          const scoutScore = (ctx.limited ? -1.1 : -0.8) + evalHand(ctx, nh, ends) - evalHand(ctx, hand, ends);
           out.push({ action: { type: "scout", fromEnd, flip, insertAt }, score: scoutScore });
           if (scoutShowAvailable) {
             for (const [start, end] of legalShowRanges(nh, rem)) {
@@ -323,6 +324,7 @@ function mkCtx(view: PlayerView, seat: number, hand: HeldCard[], pBeat: (c: Held
     hand,
     active: view.active,
     n: view.numPlayers,
+    limited: view.limitedScouts,
     cardW: minOpp <= 2 ? 1.25 : 1,
     oppSizes,
     pBeat,
@@ -363,6 +365,8 @@ function lookaheadScores(
         captured: s.captured,
         scoutTokens: s.scoutTokens,
         scoutShowAvailable: s.scoutShowAvailable,
+        scoutShowUses: s.scoutShowUses,
+        scoutChips: s.scoutChips,
         flipDecided: true,
         roundScores: s.roundScores,
       })),

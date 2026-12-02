@@ -24,7 +24,8 @@ Contracts: `packages/engine/src/types.ts` (game) and `packages/engine/src/protoc
 (`{a,b}`, a<b). Each card shows two values, one at each end; whichever is at the top
 is the card's value. "Flipping" a card rotates it 180°, swapping which value is on top.
 
-**Setup by player count** (all player-count rules live in `packages/engine/src/playerCounts.ts`; a 2-player variant can be added there later).
+**Setup by player count** (all player-count rules live in `packages/engine/src/playerCounts.ts`; the 2-player variant is described below).
+- 2 players: see "2-player variant" below.
 - 3 players: remove every card containing a 10 → 36 cards, 12 each.
 - 4 players: remove only the 9/10 card → 44 cards, 11 each.
 - 5 players: all 45 cards, 9 each.
@@ -74,6 +75,22 @@ If there is no active show, or the active show is empty, the player must Show
 **Round scoring per player:** `captured + scoutTokens − cardsInHand`, except the
 ender does not subtract cards in hand. Captured cards and tokens reset each round.
 Totals are the sum of round scores. Highest total after the last round wins (ties share).
+
+### 2-player variant
+
+Follows the 2-player rules of the original game (an unofficial re-implementation; rules paraphrased).
+Configured entirely by optional fields in `PLAYER_COUNT_RULES[2]` (`handSize`, `scoutShowUses`, `scoutChips`).
+- Deck: 44 cards (the 9/10 card removed). The game has **2 rounds**. Round 1 deals 11 cards each; the
+  other 22 cards are set aside and dealt (11 each) in round 2. The engine reproduces the round-2 deal
+  from the game seed, so no hidden deck is stored in the state. Start seat alternates (seat 0, then 1).
+- **Scout & Show is not used** (`scoutShowUses = 0`; `scoutShowAvailable` is always false).
+- Each player gets **3 scout chips** per round. Every Scout spends one chip; the show owner
+  does **not** receive a token. After a Scout the same player moves again, and keeps moving until they
+  Show (they may not pass). The first move of a round must be a Show.
+- Round ends when (a) a Show empties a hand (ender = that player), or (b) a player on their turn cannot
+  Show and has no chips left (`reason: "unbeaten"`, ender = the owner of the active show).
+- Scoring: as 3-5 players (captured + tokens - cards in hand, ender exempt) plus **1 point per unspent
+  chip** (max 3), reported in `breakdown.chips`.
 
 ## Engine API (`packages/engine/src/index.ts` must export)
 

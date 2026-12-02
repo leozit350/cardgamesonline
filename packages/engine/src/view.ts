@@ -1,5 +1,6 @@
 import type { GameState, PlayerView, SeatView } from "./types";
 import { clone } from "./clone";
+import { PLAYER_COUNT_RULES } from "./playerCounts";
 
 export function viewFor(state: GameState, seat: number | null): PlayerView {
   const seats: SeatView[] = state.players.map((p, i) => {
@@ -12,6 +13,8 @@ export function viewFor(state: GameState, seat: number | null): PlayerView {
       captured: p.captured,
       scoutTokens: p.scoutTokens,
       scoutShowAvailable: p.scoutShowAvailable,
+      scoutShowUses: p.scoutShowUses,
+      scoutChips: p.scoutChips,
       flipDecided: p.flipDecided,
       roundScores: p.roundScores.slice(),
       total: p.roundScores.reduce((a, b) => a + b, 0),
@@ -20,6 +23,7 @@ export function viewFor(state: GameState, seat: number | null): PlayerView {
   return {
     viewer: seat,
     numPlayers: state.config.numPlayers,
+    limitedScouts: PLAYER_COUNT_RULES[state.config.numPlayers].scoutChips !== undefined,
     round: state.round,
     totalRounds: state.totalRounds,
     phase: state.phase,

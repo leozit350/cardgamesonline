@@ -10,14 +10,23 @@ import {
   classifyShow,
   enumeratePlayActions,
   handAfterScout,
+  legalShowRanges,
   showAfterScout,
 } from "./rules";
 
 function dealRound(prev: GameState | null, config: GameConfig, round: number): ApplyResult {
   const n = config.numPlayers;
   const rng = makeRng(prev ? prev.rngState : config.seed);
-  const cards = shuffle(deckFor(n), rng.next);
-  const per = cards.length / n;
+  const rules = PLAYER_COUNT_RULES[n];
+  let cards = shuffle(deckFor(n), rng.next);
+  let per = cards.length / n;
+  if (rules.handSize !== undefined) {
+    // Variants that set cards aside: every round deals its own block of one game-start shuffle.
+    per = rules.handSize;
+    if (prev) cards = shuffle(deckFor(n), makeRng(config.seed).next);
+    cards = cards.slice(round * per * n, (round + 1) * per * n);
+  }
+  const uses = rules.scoutShowUses ?? 1;
   const players: PlayerState[] = [];
   for (let s = 0; s < n; s++) {
     const hand: HeldCard[] = cards
@@ -28,7 +37,9 @@ function dealRound(prev: GameState | null, config: GameConfig, round: number): A
       handPublic: hand.map(() => false),
       captured: 0,
       scoutTokens: 0,
-      scoutShowAvailable: true,
+      scoutShowAvailable: uses > 0,
+      scoutShowUses: uses,
+      scoutChips: rules.scoutChips ?? 0,
       flipDecided: false,
       roundScores: prev ? prev.players[s].roundScores.slice() : [],
     });
@@ -72,8 +83,9 @@ function endRound(s: GameState, ender: number, reason: "emptyHand" | "unbeaten",
     captured: p.captured,
     tokens: p.scoutTokens,
     handPenalty: i === ender ? 0 : p.hand.length,
+    chips: limitedScouts(s) ? p.scoutChips : 0,
   }));
-  const scores = breakdown.map((b) => b.captured + b.tokens - b.handPenalty);
+  const scores = breakdown.map((b) => b.captured + b.tokens + b.chips - b.handPenalty);
   s.players.forEach((p, i) => p.roundScores.push(scores[i]));
   s.roundEnder = ender;
   events.push({ type: "roundEnd", round: s.round, ender, reason, scores, breakdown });
@@ -85,6 +97,20 @@ function endRound(s: GameState, ender: number, reason: "emptyHand" | "unbeaten",
   } else {
     s.phase = "roundEnd";
   }
+}
+
+function limitedScouts(s: GameState): boolean {
+  return PLAYER_COUNT_RULES[s.config.numPlayers].scoutChips !== undefined;
+}
+
+/** Limited-scout variant: a player who cannot Show and has no chips left ends the round
+ * (the owner of the unbeaten show is the ender). */
+function checkStuck(s: GameState, events: GameEvent[]): void {
+  if (!limitedScouts(s) || s.phase !== "play" || !s.active) return;
+  const p = s.players[s.turn];
+  if (s.active.owner === s.turn || p.scoutChips > 0) return;
+  const cur = s.active.cards.length > 0 ? s.active.cards : null;
+  if (legalShowRanges(p.hand, cur).length === 0) endRound(s, s.active.owner, "unbeaten", events);
 }
 
 function checkInt(n: unknown): n is number {
@@ -105,6 +131,10 @@ function doScout(
   if (!active || !canScoutFrom(active, seat)) throw new RuleError("cannot_scout", "nothing to scout");
   if (fromEnd !== "left" && fromEnd !== "right") throw new RuleError("bad_index", "bad end");
   const p = s.players[seat];
+  if (limitedScouts(s)) {
+    if (p.scoutChips <= 0) throw new RuleError("no_chips", "no scout chips left");
+    p.scoutChips -= 1;
+  }
   if (!checkInt(insertAt) || insertAt < 0 || insertAt > p.hand.length) throw new RuleError("bad_index", "bad insertAt");
   const taken = fromEnd === "left" ? active.cards[0] : active.cards[active.cards.length - 1];
   const newCard: HeldCard = { card: taken.card, flipped: taken.flipped !== !!flip };
@@ -112,7 +142,7 @@ function doScout(
   p.handPublic.splice(insertAt, 0, true);
   active.cards = showAfterScout(active, fromEnd);
   if (active.cards.length > 0) active.kind = classifyShow(active.cards) ?? active.kind;
-  s.players[active.owner].scoutTokens += 1;
+  if (!limitedScouts(s)) s.players[active.owner].scoutTokens += 1;
   events.push({
     type: "scout",
     seat,
@@ -145,12 +175,25 @@ function doShow(s: GameState, seat: number, start: number, end: number, events: 
 }
 
 function advanceTurn(s: GameState, seat: number, events: GameEvent[]): void {
+  if (limitedScouts(s)) {
+    // after a Scout the same player moves again; they stop only by Showing
+    s.turn = seat;
+    return;
+  }
   const next = (seat + 1) % s.config.numPlayers;
   if (s.active && next === s.active.owner) {
     endRound(s, s.active.owner, "unbeaten", events);
   } else {
     s.turn = next;
   }
+}
+
+/** Turn handling after a Show that left cards in hand. */
+function showTurn(s: GameState, seat: number, events: GameEvent[]): void {
+  if (limitedScouts(s)) {
+    s.turn = (seat + 1) % s.config.numPlayers;
+    checkStuck(s, events);
+  } else advanceTurn(s, seat, events);
 }
 
 export function applyAction(state: GameState, seat: number, action: Action): ApplyResult {
@@ -180,21 +223,23 @@ export function applyAction(state: GameState, seat: number, action: Action): App
       case "show": {
         doShow(s, seat, action.start, action.end, events);
         if (p.hand.length === 0) endRound(s, seat, "emptyHand", events);
-        else advanceTurn(s, seat, events);
+        else showTurn(s, seat, events);
         break;
       }
       case "scout": {
         doScout(s, seat, action.fromEnd, action.flip, action.insertAt, false, events);
         advanceTurn(s, seat, events);
+        checkStuck(s, events);
         break;
       }
       case "scoutShow": {
-        if (!p.scoutShowAvailable) throw new RuleError("scout_show_used", "Scout & Show already used this round");
+        if (!p.scoutShowAvailable || p.scoutShowUses <= 0) throw new RuleError("scout_show_used", "Scout & Show already used this round");
         doScout(s, seat, action.fromEnd, action.flip, action.insertAt, true, events);
         doShow(s, seat, action.start, action.end, events);
-        p.scoutShowAvailable = false;
+        p.scoutShowUses -= 1;
+        p.scoutShowAvailable = p.scoutShowUses > 0;
         if (p.hand.length === 0) endRound(s, seat, "emptyHand", events);
-        else advanceTurn(s, seat, events);
+        else showTurn(s, seat, events);
         break;
       }
       default:
@@ -229,5 +274,6 @@ export function legalActions(state: GameState, seat: number): Action[] {
         ];
   }
   if (state.phase !== "play" || state.turn !== seat) return [];
-  return enumeratePlayActions(p.hand, state.active, seat, p.scoutShowAvailable);
+  const canScout = PLAYER_COUNT_RULES[state.config.numPlayers].scoutChips === undefined || p.scoutChips > 0;
+  return enumeratePlayActions(p.hand, state.active, seat, p.scoutShowAvailable && p.scoutShowUses > 0, canScout);
 }
