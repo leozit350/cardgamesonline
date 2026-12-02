@@ -115,9 +115,13 @@ Bot design guidance:
   `normal`: greedy best by heuristic. `hard`: heuristic + small lookahead or
   sampling opponents' hidden hands (consistent with public info) to estimate whether
   the show survives.
-- **CPU budget:** the Cloudflare free plan allows ~10 ms CPU per request, so server-side
-  bots use `normal` (median ~0.1 ms, worst ~7 ms per decision). `hard` (median ~7 ms,
-  worst ~60 ms) is offered only in solo mode, which runs in the browser.
+- **CPU budget:** the Cloudflare free plan allows ~10 ms CPU per request. Unbudgeted `hard`
+  (median ~7 ms, worst ~60 ms) runs only in solo mode (in the browser). `chooseBotAction(view, level,
+  rng, { budgetMs })` caps hard's sampling/lookahead (by time where the clock advances, and by a
+  simulated-move count, ~8/ms, because Workers freeze the clock during CPU work); the server
+  passes `budgetMs: 5` (hard(5 ms) beats normal ~56% of games). `normal` is ~0.1 ms median.
+  Bot pacing (`botDelayMs`, shared by worker and solo) waits for the client animation of the
+  previous move plus a short beat: ~250-400 ms for flip decisions, ~anim + 120-220 ms otherwise.
 
 ## Server (Cloudflare Worker, free plan)
 
@@ -186,3 +190,22 @@ Bot design guidance:
   with SQLite-backed Durable Objects). Set `ALLOWED_ORIGINS` to the Pages origin.
 - Web: GitHub Actions workflow builds `apps/web` with `VITE_SERVER_URL` from a repo variable
   and `VITE_BASE=/cardgamesonline/`, and deploys to Pages.
+
+## Bot level, AFK and away handling
+
+- Each room has one `botLevel` (easy/normal/hard, default normal) used by every bot seat, including
+  bots that take over for people. The host changes it in the lobby with `config { numPlayers?, botLevel? }`;
+  `POST /api/quickplay { fresh: true, botLevel? }` sets it for a new quick-start game; plain quick play
+  joins whatever level the room has.
+- **Disconnected**: socket closed. **AFK**: connected, but on the clock (play turn or undecided flip) for
+  `AFK_MS` (60 s) / `AFK_FLIP_MS` (30 s). The seat on the clock gets `afkInMs`, and its player sees a
+  countdown for the last 15 s. Timers (`afk`, `takeover`) live in the Room's persisted timer list and the
+  single alarm, so they survive hibernation.
+- **Public rooms**: after `TAKEOVER_MS` (disconnect) or AFK, a bot takes the seat automatically. The
+  player can take it back (`reclaim`, or by reconnecting).
+- **Private rooms**: nothing automatic. After the timeout the seat is flagged `absent` (status `away` or
+  `disconnected`) and every other seated human sees "X seems to be away - Continue without them"
+  (`continueWithout { seat }`); the first press gives the seat to a bot. If the absent player acts or
+  returns first, the flag clears. A replaced player can `reclaim` the seat.
+- `GET /api/lobby` -> `{ joinable, playersOnline }` (served by the Lobby DO, no per-room calls) drives the
+  Home page's Quick play label.

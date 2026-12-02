@@ -1,7 +1,8 @@
 import { useRerender } from "./hooks";
 import { beats, classifyShow, topValue, type Action, type GameEvent, type HeldCard, type PlayerView, type SeatView } from "@pnp/engine";
+import type { CSSProperties } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { cancelFlip, flipStack, prefersReducedMotion, runEvents, snapshot, snapshotCards, type OldCard } from "../anim";
+import { cancelFlip, flyBack, flipStack, prefersReducedMotion, runEvents, snapshot, snapshotCards, type OldCard } from "../anim";
 import type { GameController } from "../game/controller";
 import type { OnlineGame } from "../game/online";
 import { lsGet, lsSet } from "../storage";
@@ -51,10 +52,12 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const [logOpen, setLogOpen] = useState(false);
 
   // interaction state
-  const [sel, setSel] = useState<{ a: number; b: number } | null>(null);
+  const [selIdx, setSelIdx] = useState<number[]>([]);
+  const setSel = (r: { a: number; b: number } | null) => setSelIdx(r ? Array.from({ length: r.b - r.a + 1 }, (_, k) => r.a + k) : []);
+  // contiguous range of the selection (null when empty or not adjacent)
+  const sel: { a: number; b: number } | null = selIdx.length && selIdx.every((x, k) => k === 0 || x === selIdx[k - 1] + 1) ? { a: selIdx[0], b: selIdx[selIdx.length - 1] } : null;
   const [carry, setCarry] = useState<{ fromEnd: "left" | "right"; flip: boolean; kbd: boolean } | null>(null);
   const [ptr, setPtr] = useState<{ x: number; y: number; touch: boolean } | null>(null);
-  const [ss, setSs] = useState(false);
   const [pending, setPending] = useState<{ fromEnd: "left" | "right"; flip: boolean; insertAt: number } | null>(null);
   const [hoverGap, setHoverGap] = useState<number | null>(null);
   const [sent, setSent] = useState(false);
@@ -108,6 +111,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         const old = shownRef.current;
         const root = rootRef.current;
         const animate = !!old && !!root && !prefersReducedMotion() && u.events.length > 0 && ctrl.queue.length < 4 && document.visibilityState === "visible";
+        if (old && u.events.length > 0 && ctrl.queue.length >= 4) { const w = window as unknown as { __pnpSkips?: number }; w.__pnpSkips = (w.__pnpSkips ?? 0) + 1; }
         const snap = animate ? snapshot(root!) : null;
         for (const e of u.events) {
           const t = describe(e, old);
@@ -133,7 +137,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
 
   // reset local interaction state whenever the view changes
   const version = shown?.version;
-  useEffect(() => { setSel(null); setCarry(null); setPending(null); setHoverGap(null); setSs(false); }, [version]);
+  useEffect(() => { setSel(null); setCarry(null); setPending(null); setHoverGap(null); }, [version]);
 
   const flipKey = shown ? `${shown.round}:${shown.phase}` : "";
   useEffect(() => { setFlipPreview(false); flipSnap.current = null; cancelFlip(); }, [flipKey]);
@@ -152,6 +156,10 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     setFlipPreview((f) => !f);
   };
 
+  const inFlipRef = useRef(false);
+  const leftFlipAt = useRef(0);
+  const pickStart = useRef<{ x: number; y: number } | null>(null);
+  const returnRef = useRef<(fly: boolean) => void>(() => undefined);
   const handApi = useRef<{ gapAt: (x: number, y: number) => number | null } | null>(null);
   const carryRef = useRef(carry); carryRef.current = carry;
   const hoverRef = useRef(hoverGap); hoverRef.current = hoverGap;
@@ -165,36 +173,43 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     if (carryRef.current) return;
     setSel(null);
     setCarry({ fromEnd: end, flip: false, kbd: !e });
-    if (e) { setPtr({ x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse" }); setHoverGap(null); }
+    if (e) { pickStart.current = { x: e.clientX, y: e.clientY }; setPtr({ x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse" }); setHoverGap(null); }
     else { setPtr(null); setHoverGap(handLenRef.current); }
   };
 
   // While carrying a scouted card: follow the pointer, drop on hand / Return / Flip, keyboard shortcuts.
   useEffect(() => {
     if (!carrying) return;
+    const overFlip = (x: number, y: number) => !!document.elementFromPoint(x, y)?.closest("[data-zone=flip]");
     const track = (e: PointerEvent) => {
       setPtr({ x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse" });
-      setHoverGap(handApi.current?.gapAt(e.clientX, e.clientY) ?? null);
+      const inFlip = overFlip(e.clientX, e.clientY);
+      const now = Date.now();
+      if (inFlip && !inFlipRef.current && now - leftFlipAt.current > 150) setCarry((c) => (c ? { ...c, flip: !c.flip } : c));
+      if (inFlipRef.current && !inFlip) leftFlipAt.current = now;
+      inFlipRef.current = inFlip;
+      setHoverGap(inFlip ? null : handApi.current?.gapAt(e.clientX, e.clientY) ?? null);
     };
     const up = (e: PointerEvent) => {
-      track(e);
-      const zone = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-zone]")?.dataset.zone;
-      if (zone === "return") {
-        setCarry(null); setHoverGap(null);
-        // The tap's trailing click would land on whatever replaces the zone buttons: swallow it.
-        const swallow = (ev: Event) => { ev.preventDefault(); ev.stopPropagation(); };
-        window.addEventListener("click", swallow, { capture: true, once: true });
-        setTimeout(() => window.removeEventListener("click", swallow, true), 600);
-        return;
+      const ps = pickStart.current;
+      if (ps) { // the release that ends the pick-up press itself
+        pickStart.current = null;
+        if (Math.hypot(e.clientX - ps.x, e.clientY - ps.y) < 10) return;
       }
-      if (zone === "flip") { setCarry((c) => (c ? { ...c, flip: !c.flip } : c)); return; }
-      const g = handApi.current?.gapAt(e.clientX, e.clientY) ?? null;
-      if (g !== null) placeRef.current(g);
+      track(e);
+      const g = overFlip(e.clientX, e.clientY) ? null : handApi.current?.gapAt(e.clientX, e.clientY) ?? null;
+      if (g !== null) { placeRef.current(g); return; }
+      // Released anywhere but the hand: the card goes back to the show.
+      returnRef.current(true);
+      // The trailing click of a tap would land on whatever replaces the carry buttons: swallow it.
+      const swallow = (ev: Event) => { ev.preventDefault(); ev.stopPropagation(); };
+      window.addEventListener("click", swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener("click", swallow, true), 600);
     };
     const key = (e: KeyboardEvent) => {
       const c = carryRef.current;
       if (!c) return;
-      if (e.key === "Escape") { e.preventDefault(); setCarry(null); setHoverGap(null); }
+      if (e.key === "Escape") { e.preventDefault(); returnRef.current(false); }
       else if (e.key === "f" || e.key === "F") { e.preventDefault(); setCarry({ ...c, flip: !c.flip }); }
       else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
@@ -205,6 +220,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         placeRef.current(hoverRef.current ?? handLenRef.current);
       }
     };
+    inFlipRef.current = false; leftFlipAt.current = 0;
     window.addEventListener("pointerdown", track);
     window.addEventListener("pointermove", track);
     window.addEventListener("pointerup", up);
@@ -216,6 +232,14 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
       window.removeEventListener("keydown", key);
     };
   }, [carrying]);
+  // Esc undoes a pending scout (when no selection is open)
+  const pendingRef = useRef(pending); pendingRef.current = pending;
+  const selOuter = useRef(selIdx.length > 0); selOuter.current = selIdx.length > 0;
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && pendingRef.current && !carryRef.current && !selOuter.current) { setPending(null); setHoverGap(null); } };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
   // drop the carried card if the turn goes away
   useEffect(() => { if (!myTurnEarly) { setCarry(null); setHoverGap(null); } }, [myTurnEarly]);
 
@@ -244,15 +268,16 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     ? (() => { const c = v.active!.cards[carry.fromEnd === "left" ? 0 : activeCards.length - 1]; return c ? { card: c.card, flipped: c.flipped !== carry.flip } : null; })()
     : null;
   const ssAvailable = !!meView?.scoutShowAvailable;
-  const ssOn = ss && ssAvailable;
 
   // combo analysis
   const combo = (() => {
-    if (!sel) return null;
+    if (!selIdx.length) return null;
+    if (!sel) return { ok: false, text: "Selected cards must be next to each other" };
+    if (pending && !ssAvailable) return { ok: false, text: "Scout & Show already used this round" };
     const cards = localHand.slice(sel.a, sel.b + 1);
     const kind = classifyShow(cards);
     if (!kind) return { ok: false, text: "Not a valid combo" };
-    const name = kind === "set" ? (cards.length === 1 ? "Single card" : `Set of ${cards.length}`) : `Run of ${cards.length}`;
+    const name = (pending ? "Scout & Show: " : "") + (kind === "set" ? (cards.length === 1 ? "Single card" : `Set of ${cards.length}`) : `Run of ${cards.length}`);
     const wins = beats(cards, localActive.length ? localActive : null);
     return wins ? { ok: true, text: localActive.length ? `${name} — beats current` : name }
       : { ok: false, text: `${name} — doesn't beat current` };
@@ -261,6 +286,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const doShow = () => {
     if (!sel || !combo?.ok) return;
     let action: Action;
+    if (pending && !ssAvailable) return;
     if (pending) action = { type: "scoutShow", fromEnd: pending.fromEnd, flip: pending.flip, insertAt: pending.insertAt, start: sel.a, end: sel.b };
     else action = { type: "show", start: sel.a, end: sel.b };
     if (ctrl.send(action)) setSent(true);
@@ -268,15 +294,25 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const placeAt = (insertAt: number) => {
     const c = carryRef.current;
     if (!c) return;
-    if (ssOn) {
-      setPending({ fromEnd: c.fromEnd, flip: c.flip, insertAt });
-      setCarry(null); setHoverGap(null); setSel(null);
-    } else if (ctrl.send({ type: "scout", fromEnd: c.fromEnd, flip: c.flip, insertAt })) {
-      setSent(true); setCarry(null); setHoverGap(null);
-    }
+    // Nothing is sent yet: the card sits in the hand as a preview until End turn / Show / Undo.
+    setPending({ fromEnd: c.fromEnd, flip: c.flip, insertAt });
+    setCarry(null); setHoverGap(null); setSel(null);
+  };
+  const endTurn = () => {
+    if (!pending) return;
+    if (ctrl.send({ type: "scout", fromEnd: pending.fromEnd, flip: pending.flip, insertAt: pending.insertAt })) { setSent(true); setPending(null); }
   };
   placeRef.current = placeAt;
   const cancelAll = () => { setCarry(null); setPending(null); setSel(null); setHoverGap(null); };
+  returnRef.current = (fly: boolean) => {
+    const c = carryRef.current;
+    if (fly && c) {
+      const el = document.querySelector<HTMLElement>(".carry");
+      const home = document.querySelector<HTMLElement>(".show-cards .card.lifted");
+      if (el && home) flyBack(el, home);
+    }
+    setCarry(null); setHoverGap(null);
+  };
   const flipCarry = () => setCarry((c) => (c ? { ...c, flip: !c.flip } : c));
 
   // seating around the table
@@ -284,9 +320,8 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const start = me ?? 0;
   for (let k = me === null ? 0 : 1; k < v.numPlayers; k++) order.push((start + k) % v.numPlayers);
   const nOpp = order.length;
-  const left = nOpp >= 4 ? order[0] : null;
-  const right = nOpp >= 4 ? order[nOpp - 1] : null;
-  const top = nOpp >= 4 ? order.slice(1, -1) : order;
+  // All opponents in one row across the top, clockwise from the player after you (left to right).
+  const top = order;
   const oppProps = (seat: number) => ({ v, seat, info: names[seat], showKnown, nameOf });
 
   const turnName = v.phase === "play" ? nameOf(v.turn) : "";
@@ -307,8 +342,6 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
 
       <div class="felt">
         <div class="opps top">{top.map((s) => <Opponent key={s} {...oppProps(s)} />)}</div>
-        {left !== null && <div class="opps l"><Opponent {...oppProps(left)} /></div>}
-        {right !== null && <div class="opps r"><Opponent {...oppProps(right)} /></div>}
 
         <div class="centre">
           <div class={`banner ${myTurn ? "me" : ""}`} role="status">{banner}</div>
@@ -328,15 +361,14 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
           {me !== null && meView && (
             <div class={`me-panel ${v.phase === "play" && v.turn === me ? "turn" : ""}`}>
               <span class="name">{nameOf(me, false)} <small>(you)</small></span>
-              <Chips sv={meView} />
+              <Chips sv={meView} labelSS />
             </div>
           )}
           {me !== null && v.phase === "play" && (
             <ActionBar
-              myTurn={myTurn} canScout={canScout} carry={carry} carried={carried} pending={pending} ss={ssOn} ssAvailable={ssAvailable}
-              combo={combo} sel={sel} onShow={doShow}
-              onSs={(x) => { setSs(x); }}
-              onFlip={flipCarry} onReturn={() => { setCarry(null); setHoverGap(null); }}
+              myTurn={myTurn} canScout={canScout} carry={carry} carried={carried} pending={pending} ssAvailable={ssAvailable} onEnd={endTurn}
+              combo={combo} sel={selIdx.length ? selIdx : null} onClear={() => setSelIdx([])} onShow={doShow}
+              onFlip={flipCarry}
               onCancel={cancelAll}
               hasActive={!!v.active && activeCards.length > 0} isOwnShow={v.active?.owner === me}
               waiting={animating || sent}
@@ -344,9 +376,16 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
           )}
           {me !== null && (
             <Hand
-              hand={localHand} v={v} enabled={myTurn && !carry} sel={sel} onSel={setSel}
+              hand={localHand} v={v} enabled={myTurn && !carry} selIdx={selIdx} onSel={setSelIdx}
               carried={carried} gapIdx={carry ? hoverGap : null} api={handApi}
               highlight={pending ? pending.insertAt : null}
+              onPreviewPick={(ev) => {
+                if (!pending) return;
+                setCarry({ fromEnd: pending.fromEnd, flip: pending.flip, kbd: false });
+                setPending(null); setSel(null); pickStart.current = null;
+                setPtr({ x: ev.clientX, y: ev.clientY, touch: ev.pointerType !== "mouse" });
+                setHoverGap(handApi.current?.gapAt(ev.clientX, ev.clientY) ?? null);
+              }}
             />
           )}
           {me === null && <Spectating ctrl={ctrl} v={v} />}
@@ -354,6 +393,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
       </div>
 
       {carry && carried && ptr && !carry.kbd && <CarryCard h={carried} ptr={ptr} cw={handCw(handW(rootRef))} />}
+      {ctrl.kind === "online" && <Presence ctrl={ctrl as OnlineGame} />}
       {ctrl.lastError && <div class="toast" role="alert">{ctrl.lastError}</div>}
       {!ctrl.connected && ctrl.kind === "online" && <div class="toast warn" role="status">Reconnecting…</div>}
       {ctrl.kind === "online" && ctrl.chat && <Chat ctrl={ctrl} />}
@@ -366,19 +406,27 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
 
 // ------------------------------------------------------------------ pieces
 
-function Chips({ sv }: { sv: SeatView }) {
+function Chips({ sv, labelSS }: { sv: SeatView; labelSS?: boolean }) {
   return (
     <div class="chips">
       <span class="chip" data-captured={sv.seat} title="Captured cards" aria-label={`Captured ${sv.captured}`}><Icon k="cap" />{sv.captured}</span>
       <span class="chip" data-token={sv.seat} title="Scout tokens" aria-label={`Tokens ${sv.scoutTokens}`}><Icon k="tok" />{sv.scoutTokens}</span>
-      <span class={`chip ss ${sv.scoutShowAvailable ? "on" : "off"}`} title={sv.scoutShowAvailable ? "Scout & Show available" : "Scout & Show used"} aria-label={sv.scoutShowAvailable ? "Scout and Show available" : "Scout and Show used"}><Icon k="ss" /></span>
+      <span class={`chip ss ${sv.scoutShowAvailable ? "on" : "off"}`} title={sv.scoutShowAvailable ? "Scout & Show available" : "Scout & Show used"} aria-label={sv.scoutShowAvailable ? "Scout and Show available" : "Scout and Show used"}><Icon k="ss" />{labelSS && <span class="sslabel">{sv.scoutShowAvailable ? "Scout & Show ready" : "Scout & Show used"}</span>}</span>
       <span class="chip total" title="Total score (previous rounds)" aria-label={`Total ${sv.total}`}><Icon k="sum" />{sv.total}</span>
     </div>
   );
 }
 
-function Opponent({ v, seat, info, showKnown, nameOf }: { v: PlayerView; seat: number; info?: { kind: string; connected: boolean }; showKnown: boolean; nameOf: (s: number, y?: boolean) => string }) {
+const LEVEL_LABEL = { easy: "Easy", normal: "Normal", hard: "Hard" } as const;
+function Opponent({ v, seat, info, showKnown, nameOf }: { v: PlayerView; seat: number; info?: { kind: string; connected: boolean; botLevel?: "easy" | "normal" | "hard"; status?: string }; showKnown: boolean; nameOf: (s: number, y?: boolean) => string }) {
   const sv = v.seats[seat];
+  const fanRef = useRef<HTMLDivElement>(null);
+  const fw = useWidth(fanRef);
+  // compress the fan to fit its box: card width shrinks first, then the overlap grows
+  const n = sv.handSize;
+  const cw = Math.max(16, Math.min(38, fw < 150 ? 20 : fw < 220 ? 26 : 38));
+  const step = n > 1 ? Math.max(3, Math.min(cw * 0.38, (fw - cw) / (n - 1))) : cw;
+  const fanStyle = { "--cw": cw + "px", "--ml": step - cw + "px" } as CSSProperties;
   const turn = v.phase === "play" && v.turn === seat;
   const isBot = info?.kind === "bot";
   return (
@@ -386,12 +434,13 @@ function Opponent({ v, seat, info, showKnown, nameOf }: { v: PlayerView; seat: n
       <div class="opp-head">
         <span class={`dot ${info?.connected === false ? "off" : "on"}`} title={info?.connected === false ? "Disconnected" : "Connected"} />
         <span class="name">{nameOf(seat, false)}</span>
-        {isBot && <span class="badge">bot</span>}
+        {isBot && <span class="badge">bot{info?.botLevel ? ` · ${LEVEL_LABEL[info.botLevel]}` : ""}</span>}
+        {info?.status === "away" && <span class="badge wait">away</span>}
         {v.phase === "flip" && <span class={`badge ${sv.flipDecided ? "ok" : "wait"}`}>{sv.flipDecided ? "decided" : "deciding"}</span>}
         <span class="cnt" title="Cards in hand">{sv.handSize}</span>
       </div>
       <Chips sv={sv} />
-      <div class="fan" data-fan={seat} aria-label={`${nameOf(seat, false)} has ${sv.handSize} cards`}>
+      <div class="fan" data-fan={seat} ref={fanRef} style={fanStyle} aria-label={`${nameOf(seat, false)} has ${sv.handSize} cards`}>
         {Array.from({ length: sv.handSize }, (_, i) => (
           <CardBack key={i} data-slot={`${seat}:${i}`} known={showKnown ? sv.opponentSlots?.[i]?.known : null} />
         ))}
@@ -444,6 +493,32 @@ function ActiveShow({ v, nameOf, local, clickable, lifted, onPick }: {
   );
 }
 
+/** AFK countdown for me, "away" banners with Continue (private rooms), and the take-it-back prompt. */
+function Presence({ ctrl }: { ctrl: OnlineGame }) {
+  const [, setN] = useState(0);
+  useEffect(() => { const t = setInterval(() => setN((x) => x + 1), 500); return () => clearInterval(t); }, []);
+  useEffect(() => ctrl.subscribe(() => setN((x) => x + 1)), [ctrl]);
+  const room = ctrl.room;
+  if (!room || room.status !== "playing") return null;
+  const me = ctrl.mySeat;
+  const mine = me !== null ? room.seats[me] : null;
+  const left = mine?.afkInMs !== undefined ? ctrl.roomAt + mine.afkInMs - Date.now() : null;
+  const away = room.seats.filter((s) => s.kind === "human" && s.absent && s.seat !== me);
+  return (
+    <div class="presence" role="status">
+      {left !== null && left > 0 && left <= 15000 && (
+        <div class="pbanner warn">{room.isPublic ? "Play now or a bot will take over" : "Play now, or the others can continue without you"} ({Math.ceil(left / 1000)}s)</div>
+      )}
+      {ctrl.canReclaim && (
+        <div class="pbanner">A bot took over your seat. <button class="btn small" onClick={() => ctrl.reclaim()}>Take it back</button></div>
+      )}
+      {me !== null && away.map((s) => (
+        <div key={s.seat} class="pbanner">{s.name} seems to be away. <button class="btn small" onClick={() => ctrl.continueWithout(s.seat)}>Continue without them</button></div>
+      ))}
+    </div>
+  );
+}
+
 function Spectating({ ctrl, v }: { ctrl: GameController; v: PlayerView }) {
   const g = ctrl as OnlineGame;
   const bots = ctrl.kind === "online" ? ctrl.seats.filter((s) => s.kind === "bot") : [];
@@ -492,32 +567,30 @@ function LogBox({ log, open, onToggle }: { log: LogLine[]; open: boolean; onTogg
 
 function ActionBar(p: {
   myTurn: boolean; canScout: boolean; carry: { fromEnd: string; flip: boolean; kbd: boolean } | null; carried: HeldCard | null;
-  pending: unknown; ss: boolean; ssAvailable: boolean; combo: { ok: boolean; text: string } | null; sel: unknown;
-  onShow: () => void; onSs: (x: boolean) => void; onFlip: () => void; onReturn: () => void; onCancel: () => void;
+  pending: unknown; ssAvailable: boolean; onEnd: () => void; combo: { ok: boolean; text: string } | null; sel: number[] | null; onClear: () => void;
+  onShow: () => void; onFlip: () => void; onCancel: () => void;
   hasActive: boolean; isOwnShow: boolean; waiting: boolean;
 }) {
   const { myTurn } = p;
   let msg: string;
   if (!myTurn) msg = p.waiting ? "…" : "Waiting for your turn";
-  else if (p.carry) msg = `Carrying the ${p.carry.fromEnd} ${p.carried ? topValue(p.carried) : ""}${p.carry.flip ? " (flipped)" : ""}. ${p.carry.kbd ? "Left/Right to choose a gap, Enter to place, F to flip, Esc to return." : "Drop it on your hand to place it."}${p.ss ? " Then pick a show." : ""}`;
+  else if (p.carry) msg = `Carrying the ${p.carry.fromEnd} ${p.carried ? topValue(p.carried) : ""}${p.carry.flip ? " (flipped)" : ""}. ${p.carry.kbd ? "Left/Right to choose a gap, Enter to place, F to flip, Esc to put it back." : "Drop in your hand to place · drop anywhere else to put it back."}`;
   else if (p.combo) msg = p.combo.text;
-  else if (p.pending) msg = "Card added (preview, outlined green). Now select cards to show.";
+  else if (p.pending) msg = p.ssAvailable ? "Card added (green outline). End your turn, or select cards and Show (Scout & Show)." : "Card added (green outline). Scout & Show already used this round: end your turn.";
   else msg = p.hasActive ? "Select neighbouring cards to show, or pick up an end card of the table cards to scout." : "Select neighbouring cards to show.";
   return (
-    <div class={`action-bar ${myTurn ? "" : "dim"}`}>
+    <div class={`action-bar ${myTurn ? "" : "dim"} ${p.carry ? "carrying" : ""}`}>
       <div class={`combo ${p.combo && !p.carry ? (p.combo.ok ? "ok" : "bad") : ""}`} aria-live="polite">{msg}</div>
       <div class="btn-row">
         {p.carry && (
           <>
-            <button type="button" class="btn zone" data-zone="return" onClick={(e) => { if (e.detail === 0) p.onReturn(); }}>Return</button>
-            <button type="button" class="btn zone" data-zone="flip" onClick={(e) => { if (e.detail === 0) p.onFlip(); }}>Flip</button>
+            <button type="button" class="btn zone" data-zone="flip" onClick={(e) => { if (e.detail === 0) p.onFlip(); }}>Flip (move here)</button>
           </>
         )}
-        {!p.carry && myTurn && p.ssAvailable && p.hasActive && !p.isOwnShow && !p.pending && (
-          <label class="toggle"><input type="checkbox" checked={p.ss} onChange={(e) => p.onSs((e.target as HTMLInputElement).checked)} /> <span>Scout &amp; Show</span></label>
-        )}
-        {p.pending && <button class="btn small" onClick={p.onCancel}>Cancel Scout &amp; Show (undo)</button>}
-        {!p.carry && <button class="btn primary" disabled={!myTurn || !p.combo?.ok} onClick={p.onShow}>Show</button>}
+        {!p.carry && myTurn && (p.sel?.length ?? 0) >= 2 && <button class="btn small ghost" onClick={p.onClear}>Clear</button>}
+        {p.pending && <button class="btn small" onClick={p.onCancel}>Undo</button>}
+        {p.pending && <button class="btn primary" autoFocus onClick={p.onEnd}>End turn (scout only)</button>}
+        {!p.carry && <button class="btn primary" disabled={!myTurn || !p.combo?.ok || (!!p.pending && !p.ssAvailable)} onClick={p.onShow} title={p.pending && !p.ssAvailable ? "Scout & Show already used this round" : undefined}>{p.pending ? "Show (Scout & Show)" : "Show"}</button>}
       </div>
     </div>
   );
@@ -543,9 +616,10 @@ function CarryCard({ h, ptr, cw }: { h: HeldCard; ptr: { x: number; y: number; t
   );
 }
 
-function Hand({ hand, v, enabled, sel, onSel, carried, gapIdx, api, highlight }: {
-  hand: HeldCard[]; v: PlayerView; enabled: boolean; sel: { a: number; b: number } | null; onSel: (s: { a: number; b: number } | null) => void;
+function Hand({ hand, v, enabled, selIdx, onSel, carried, gapIdx, api, highlight, onPreviewPick }: {
+  hand: HeldCard[]; v: PlayerView; enabled: boolean; selIdx: number[]; onSel: (s: number[]) => void;
   carried: HeldCard | null; gapIdx: number | null; api: { current: { gapAt: (x: number, y: number) => number | null } | null }; highlight: number | null;
+  onPreviewPick?: (e: PointerEvent) => void;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const W = useWidth(wrap);
@@ -559,9 +633,10 @@ function Hand({ hand, v, enabled, sel, onSel, carried, gapIdx, api, highlight }:
   const open = carried !== null && gapIdx !== null;
   const L = layout(n + (open ? 1 : 0));
   const slotOf = (i: number) => (open && i >= gapIdx! ? i + 1 : i);
-  const selRef = useRef(sel);
-  selRef.current = sel;
-  const drag = useRef<{ from: number; moved: boolean; prev: { a: number; b: number } | null } | null>(null);
+  const selRef = useRef(selIdx);
+  selRef.current = selIdx;
+  const range = (a: number, b: number) => Array.from({ length: Math.abs(b - a) + 1 }, (_, k) => Math.min(a, b) + k);
+  const drag = useRef<{ from: number; moved: boolean; prev: number[] } | null>(null);
 
   // Map a pointer position to the nearest insertion gap (null when not over the hand).
   api.current = {
@@ -569,7 +644,7 @@ function Hand({ hand, v, enabled, sel, onSel, carried, gapIdx, api, highlight }:
       const el = wrap.current;
       if (!el) return null;
       const r = el.getBoundingClientRect();
-      if (y < r.top - 10 || y > r.bottom + 24 || x < r.left - 12 || x > r.right + 12) return null;
+      if (y < r.top - 36 || y > r.bottom + 60 || x < r.left - 30 || x > r.right + 30) return null;
       const L0 = layout(n);
       let g = 0;
       for (let i = 0; i < n; i++) if (r.left + L0.off + i * L0.step + cw / 2 < x) g = i + 1;
@@ -577,30 +652,33 @@ function Hand({ hand, v, enabled, sel, onSel, carried, gapIdx, api, highlight }:
     },
   };
 
-  const clickLogic = (i: number, prev: { a: number; b: number } | null) => {
-    if (!prev) onSel({ a: i, b: i });
-    else if (prev.a === prev.b) onSel(prev.a === i ? null : { a: Math.min(prev.a, i), b: Math.max(prev.a, i) });
-    else if (i === prev.a - 1) onSel({ a: i, b: prev.b });
-    else if (i === prev.b + 1) onSel({ a: prev.a, b: i });
-    else onSel({ a: i, b: i });
+  // Clicking toggles just that card.
+  const clickLogic = (i: number, prev: number[]) => {
+    onSel(prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i].sort((x, y) => x - y));
   };
 
   const onDown = (e: PointerEvent, i: number) => {
     if (!enabled) return;
     if (e.button !== 0) return;
     drag.current = { from: i, moved: false, prev: selRef.current };
-    const move = (ev: PointerEvent) => {
-      const d = drag.current;
-      if (!d) return;
-      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[data-hand-i]");
-      if (!el) return;
-      const j = Number(el.dataset.handI);
-      if (j !== d.from || d.moved) { d.moved = true; onSel({ a: Math.min(d.from, j), b: Math.max(d.from, j) }); }
-    };
-    const up = () => {
+    const isPrev = highlight === i && !!onPreviewPick; // the pending scout preview can be dragged out again
+    const sx = e.clientX, sy = e.clientY;
+    const cleanup = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
+    };
+    const move = (ev: PointerEvent) => {
+      const d = drag.current;
+      if (!d) return;
+      if (isPrev && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 8) { cleanup(); drag.current = null; onPreviewPick!(ev); return; }
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[data-hand-i]");
+      if (!el) return;
+      const j = Number(el.dataset.handI);
+      if (j !== d.from || d.moved) { d.moved = true; onSel(range(d.from, j)); }
+    };
+    const up = () => {
+      cleanup();
       const d = drag.current;
       drag.current = null;
       if (d && !d.moved) clickLogic(d.from, d.prev);
@@ -616,22 +694,23 @@ function Hand({ hand, v, enabled, sel, onSel, carried, gapIdx, api, highlight }:
       e.preventDefault();
       const j = Math.max(0, Math.min(n - 1, i + (e.key === "ArrowRight" ? 1 : -1)));
       if (e.shiftKey && enabled) {
-        const base = selRef.current ?? { a: i, b: i };
-        const anchor = base.a === i ? base.b : base.a;
-        onSel({ a: Math.min(anchor, j), b: Math.max(anchor, j) });
+        const cur = selRef.current;
+        const lo = cur.length ? cur[0] : i, hi = cur.length ? cur[cur.length - 1] : i;
+        const anchor = lo === i ? hi : lo;
+        onSel(range(anchor, j));
       }
       focusIdx(j);
     } else if (e.key === " " || e.key === "Enter") {
       e.preventDefault();
       if (enabled) clickLogic(i, selRef.current);
-    } else if (e.key === "Escape") onSel(null);
+    } else if (e.key === "Escape") onSel([]);
   };
 
   return (
     <div class="hand-wrap" ref={wrap}>
       <div class={`hand ${open ? "opening" : ""}`} data-fan={v.viewer ?? undefined} style={{ width: W + "px", "--cw": cw + "px", "--step": L.step + "px" }} role="group" aria-label="Your hand">
         {hand.map((h, i) => {
-          const inSel = !!sel && i >= sel.a && i <= sel.b;
+          const inSel = selIdx.includes(i);
           return (
             <CardFace
               key={h.card.id} tag="button" h={h} data-slot={`${v.viewer}:${i}`} data-hand-i={i} type="button"

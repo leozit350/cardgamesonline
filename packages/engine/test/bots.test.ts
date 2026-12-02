@@ -7,7 +7,7 @@ import {
   type BotLevel, type GameState,
 } from "../src";
 
-function playGame(n: PlayerCount, seed: number, levels: BotLevel[], check = true): number[] {
+function playGame(n: PlayerCount, seed: number, levels: BotLevel[], check = true, opts?: { budgetMs?: number }): number[] {
   let { state } = createGame({ numPlayers: n, seed });
   const rng = mulberry32(seed * 7 + 1);
   let rounds = 1;
@@ -21,7 +21,7 @@ function playGame(n: PlayerCount, seed: number, levels: BotLevel[], check = true
     }
     const seats = state.phase === "flip" ? state.players.map((p, i) => (p.flipDecided ? -1 : i)).filter((i) => i >= 0) : [state.turn];
     const seat = seats[0];
-    const action = chooseBotAction(viewFor(state, seat), levels[seat], rng);
+    const action = chooseBotAction(viewFor(state, seat), levels[seat], rng, opts);
     if (check && !isLegal(state, seat, action)) throw new Error(`illegal bot action ${JSON.stringify(action)}`);
     state = applyAction(state, seat, action).state;
   }
@@ -53,6 +53,48 @@ describe("bots", () => {
     }
     expect(worst).toBeLessThan(80);
   });
+
+  it("hard with a time budget stays fast, legal, and beats easy", () => {
+    let worst = 0;
+    let { state } = createGame({ numPlayers: 5, seed: 9 });
+    const rng = mulberry32(4);
+    while (state.phase !== "gameOver") {
+      if (state.phase === "roundEnd") { state = startNextRound(state).state; continue; }
+      const seat = state.phase === "flip" ? state.players.findIndex((p) => !p.flipDecided) : state.turn;
+      const t0 = performance.now();
+      const a = chooseBotAction(viewFor(state, seat), "hard", rng, { budgetMs: 5 });
+      worst = Math.max(worst, performance.now() - t0);
+      expect(isLegal(state, seat, a)).toBe(true);
+      state = applyAction(state, seat, a).state;
+    }
+    expect(worst).toBeLessThan(25);
+    // a zero budget still yields a legal move
+    const g = createGame({ numPlayers: 3, seed: 3 }).state;
+    const s2 = applyAction(applyAction(applyAction(g, 0, { type: "flipHand", flip: false }).state, 1, { type: "flipHand", flip: false }).state, 2, { type: "flipHand", flip: false }).state;
+    expect(isLegal(s2, s2.turn, chooseBotAction(viewFor(s2, s2.turn), "hard", mulberry32(1), { budgetMs: 0 }))).toBe(true);
+    const games = (globalThis as any).process?.env?.BOT_STRENGTH ? 150 : 12;
+    let hw = 0, ew = 0;
+    for (let k = 0; k < games; k++) {
+      const n = (3 + (k % 3)) as PlayerCount;
+      const levels: BotLevel[] = Array.from({ length: n }, (_, i) => ((i + k) % 2 === 0 ? "hard" : "easy"));
+      const t = playGame(n, 2000 + k, levels, false, { budgetMs: 5 });
+      const avg = (lv: BotLevel) => { const x = t.filter((_, i) => levels[i] === lv); return x.reduce((a, b) => a + b, 0) / x.length; };
+      if (avg("hard") > avg("easy")) hw++; else if (avg("easy") > avg("hard")) ew++;
+    }
+    console.log(`hard(5ms) vs easy: ${hw}-${ew} of ${games}`);
+    expect(hw).toBeGreaterThan(ew);
+    if ((globalThis as any).process?.env?.BOT_STRENGTH) {
+      let a = 0, b = 0;
+      for (let k = 0; k < games; k++) {
+        const n = (3 + (k % 3)) as PlayerCount;
+        const levels: BotLevel[] = Array.from({ length: n }, (_, i) => ((i + k) % 2 === 0 ? "hard" : "normal"));
+        const t = playGame(n, 3000 + k, levels, false, { budgetMs: 5 });
+        const avg = (lv: BotLevel) => { const x = t.filter((_, i) => levels[i] === lv); return x.reduce((p, q) => p + q, 0) / x.length; };
+        if (avg("hard") > avg("normal")) a++; else if (avg("normal") > avg("hard")) b++;
+      }
+      console.log(`hard(5ms) vs normal: ${a}-${b} of ${games}`);
+    }
+  }, 300000);
 
   it("bot never sees hidden info: view has no opponent hands", () => {
     const { state } = createGame({ numPlayers: 4, seed: 2 });

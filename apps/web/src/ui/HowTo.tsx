@@ -19,8 +19,8 @@ export function HowTo({ onClose }: { onClose?: () => void }) {
       <p><b>2. On your turn do one thing:</b></p>
       <ul>
         <li><b>Show</b> some neighbouring cards from your hand that form a set or a run and are stronger than the cards currently on the table. You capture the old cards (1 point each).</li>
-        <li><b>Scout</b> by taking one card from either end of the table cards and adding it anywhere in your hand (you may flip it first). The owner of those cards gets a token (1 point).</li>
-        <li><b>Scout &amp; Show</b>, once per round: scout, then immediately show.</li>
+        <li><b>Scout</b> by picking up a card from either end of the table cards and dropping it into your hand where you like (move it over Flip to turn it around; drop it anywhere but your hand to put it back). It then waits in your hand, outlined, until you press <b>End turn</b> or <b>Undo</b>. The owner of those cards gets a token (1 point).</li>
+        <li><b>Scout &amp; Show</b>, once per round: after placing the scouted card, select cards and press Show instead of ending your turn. Once it is used, you can only end your turn after scouting.</li>
       </ul>
 
       <h3>Sets and runs</h3>

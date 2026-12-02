@@ -1,4 +1,4 @@
-import { DEFAULT_PLAYERS, type PlayerCount } from "@pnp/engine";
+import { DEFAULT_PLAYERS, type BotLevel, type PlayerCount } from "@pnp/engine";
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
 import { generateCode } from "./util";
@@ -10,6 +10,8 @@ export interface LobbySummary {
   humanCount: number;
   botSeats: number;
   openSeats: number;
+  /** Humans with an open socket. */
+  online?: number;
   updatedAt: number;
 }
 
@@ -42,9 +44,21 @@ export class Lobby extends DurableObject<Env> {
     }
   }
 
+  /** Cheap stats for the home page: what Quick play would join, and who is online. */
+  async stats(): Promise<{ joinable: number; playersOnline: number }> {
+    const now = Date.now();
+    let joinable = 0, playersOnline = 0;
+    for (const r of Object.values(this.rooms)) {
+      if (now - r.updatedAt > STALE_MS) continue;
+      playersOnline += r.online ?? 0;
+      if ((r.status === "lobby" || r.status === "playing") && r.openSeats > 0) joinable++;
+    }
+    return { joinable, playersOnline };
+  }
+
   /** Find or create a public room and reserve a seat for playerId. */
-  async quickplay(playerId: string, fresh = false, numPlayers: PlayerCount = DEFAULT_PLAYERS): Promise<string> {
-    if (fresh) return this.createRoom(playerId, numPlayers);
+  async quickplay(playerId: string, fresh = false, numPlayers: PlayerCount = DEFAULT_PLAYERS, botLevel: BotLevel = "normal"): Promise<string> {
+    if (fresh) return this.createRoom(playerId, numPlayers, botLevel);
     const now = Date.now();
     let dirty = false;
     for (const [c, r] of Object.entries(this.rooms)) {
@@ -65,15 +79,15 @@ export class Lobby extends DurableObject<Env> {
       await this.save();
     }
 
-    return this.createRoom(playerId, DEFAULT_PLAYERS);
+    return this.createRoom(playerId, DEFAULT_PLAYERS, "normal");
   }
 
   /** Create a brand-new public room, fill it with bots and start it right away. */
-  private async createRoom(playerId: string, numPlayers: PlayerCount): Promise<string> {
+  private async createRoom(playerId: string, numPlayers: PlayerCount, botLevel: BotLevel): Promise<string> {
     for (let i = 0; i < 8; i++) {
       const code = generateCode();
       const stub = this.env.ROOM.get(this.env.ROOM.idFromName(code));
-      const ok = await stub.init({ code, isPublic: true, numPlayers, hostId: null, reservePlayerId: playerId, startNow: true });
+      const ok = await stub.init({ code, isPublic: true, numPlayers, hostId: null, reservePlayerId: playerId, startNow: true, botLevel });
       if (ok) return code;
     }
     throw new Error("could not allocate room code");

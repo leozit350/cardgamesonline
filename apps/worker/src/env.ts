@@ -9,4 +9,6 @@ export interface Env {
   TAKEOVER_MS?: string;
   ADVANCE_MS?: string;
   AUTOSTART_MS?: string;
+  AFK_MS?: string;
+  AFK_FLIP_MS?: string;
 }

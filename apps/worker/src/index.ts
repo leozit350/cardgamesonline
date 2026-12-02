@@ -3,6 +3,7 @@
 // Routes (see packages/engine/src/protocol.ts):
 //   GET  /                        health text
 //   POST /api/quickplay           body {playerId, fresh?, numPlayers?} -> {code}  (fresh: always create a new public game)
+//   GET  /api/lobby               -> {joinable, playersOnline}
 //   POST /api/rooms               body {playerId, isPublic, numPlayers} -> {code}
 //   GET  /api/rooms/:code         -> RoomInfo (404 if missing)
 //   GET  /api/rooms/:code/ws      WebSocket upgrade, handled by the Room Durable Object
@@ -64,8 +65,18 @@ export default {
           if (!isPlayerCount(body.numPlayers)) return json({ error: "bad_num_players" }, 400, cors);
           n = body.numPlayers;
         }
-        const code = await lobby.quickplay(body.playerId, fresh, n);
+        let level: "easy" | "normal" | "hard" = "normal";
+        if (body.botLevel !== undefined) {
+          if (body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard") return json({ error: "bad_bot_level" }, 400, cors);
+          level = body.botLevel;
+        }
+        const code = await lobby.quickplay(body.playerId, fresh, n, level);
         return json({ code }, 200, cors);
+      }
+
+      if (path === "/api/lobby" && req.method === "GET") {
+        const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
+        return json(await lobby.stats(), 200, cors);
       }
 
       if (path === "/api/rooms" && req.method === "POST") {

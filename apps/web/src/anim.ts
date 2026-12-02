@@ -193,7 +193,7 @@ export async function runEvents(ctx: RunCtx): Promise<void> {
     }
   } finally {
     hidden.forEach((el) => { el.style.visibility = ""; });
-    document.querySelectorAll(".flyer").forEach((el) => el.remove());
+    document.querySelectorAll(".flyer:not([data-own])").forEach((el) => el.remove()); // not the local hand-flip's clones
   }
 }
 
@@ -254,7 +254,7 @@ export async function flipStack(fan: HTMLElement | null, oldCards: OldCard[], ne
 
   oldCards.forEach((o, i) => {
     const f = makeFlyer(o.rect, o.el);
-    f.style.transformOrigin = "50% 50%"; f.style.filter = "none";
+    f.style.transformOrigin = "50% 50%"; f.style.filter = "none"; f.dataset.own = "1";
     f.style.zIndex = String(1000 + i);
     const c = ctr(o.rect);
     const g = `translate(${c.x}px,${c.y}px)`;
@@ -271,7 +271,7 @@ export async function flipStack(fan: HTMLElement | null, oldCards: OldCard[], ne
   newEls.forEach((el, i) => {
     const r = newRects[i];
     const f = makeFlyer(r, clean(el));
-    f.style.transformOrigin = "50% 50%"; f.style.filter = "none";
+    f.style.transformOrigin = "50% 50%"; f.style.filter = "none"; f.dataset.own = "1";
     f.style.zIndex = String(1000 + i);
     const c = ctr(r);
     const g = `translate(${c.x}px,${c.y}px)`;
@@ -286,4 +286,16 @@ export async function flipStack(fan: HTMLElement | null, oldCards: OldCard[], ne
   });
   void Promise.all(anims.map((a) => a.finished.catch(() => undefined))).then(() => { if (runningFlip === handle) { done(); finish(); } });
   await finished;
+}
+
+/** A carried card flies back to its home slot in the show. */
+export function flyBack(carryEl: HTMLElement, home: HTMLElement): void {
+  const card = carryEl.querySelector<HTMLElement>(".card");
+  if (!card || prefersReducedMotion()) return;
+  const from = toR(card.getBoundingClientRect()), to = toR(home.getBoundingClientRect());
+  if (!valid(from) || !valid(to)) return;
+  const f = makeFlyer(from, clean(card));
+  const prev = home.style.visibility;
+  home.style.visibility = "hidden";
+  void travel(f, from, to, 240, 0, false).then(() => { f.remove(); home.style.visibility = prev; });
 }

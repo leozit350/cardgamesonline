@@ -1,6 +1,6 @@
 import type { PlayerCount } from "@pnp/engine";
 import {
-  applyAction, chooseBotAction, createGame, startNextRound, viewFor,
+  applyAction, botDelayMs, chooseBotAction, createGame, startNextRound, viewFor,
   type Action, type BotLevel, type GameEvent, type GameState, type PlayerView, type SeatInfo,
 } from "@pnp/engine";
 import { getName } from "../net";
@@ -20,7 +20,8 @@ export class SoloGame extends Emitter implements GameController {
   state!: GameState;
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private disposed = false;
-  private botDelay = 1000;
+  private lastEvents: GameEvent[] = [];
+  private lastActorBot = false;
 
   constructor(public numPlayers: PlayerCount, public level: BotLevel) {
     super();
@@ -39,6 +40,7 @@ export class SoloGame extends Emitter implements GameController {
 
   private publish(events: GameEvent[]) {
     const view = viewFor(this.state, 0);
+    this.lastEvents = events;
     this.view = view;
     this.queue.push({ view, events });
     this.nextRoundAt = null;
@@ -55,11 +57,11 @@ export class SoloGame extends Emitter implements GameController {
     const s = this.state;
     if (s.phase === "flip") {
       s.players.forEach((p, seat) => {
-        if (seat !== 0 && !p.flipDecided) this.after(500 + seat * 350, () => this.botAct(seat));
+        if (seat !== 0 && !p.flipDecided) this.after(250 + seat * 120, () => this.botAct(seat));
       });
     } else if (s.phase === "play" && s.turn !== 0) {
       const seat = s.turn;
-      this.after(this.botDelay + Math.random() * 400, () => this.botAct(seat));
+      this.after(botDelayMs(this.lastEvents, this.lastActorBot), () => this.botAct(seat));
     } else if (s.phase === "roundEnd") {
       this.nextRoundAt = Date.now() + 9000;
       this.after(9000, () => this.nextRound());
@@ -77,6 +79,7 @@ export class SoloGame extends Emitter implements GameController {
   }
 
   private apply(seat: number, action: Action) {
+    this.lastActorBot = seat !== 0;
     const r = applyAction(this.state, seat, action);
     this.state = r.state;
     this.publish(r.events);

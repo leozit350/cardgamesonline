@@ -1,4 +1,4 @@
-import type { ClientMsg, PlayerCount, RoomInfo, ServerMsg } from "@pnp/engine";
+import type { BotLevel, ClientMsg, PlayerCount, RoomInfo, ServerMsg } from "@pnp/engine";
 import { lsGet, lsSet } from "./storage";
 
 export const SERVER_URL: string = (import.meta.env.VITE_SERVER_URL || "http://localhost:8787").replace(/\/+$/, "");
@@ -40,8 +40,9 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const quickPlay = () => api<{ code: string }>("/api/quickplay", { playerId: getPlayerId() });
-export const quickStartNew = (numPlayers: PlayerCount) =>
-  api<{ code: string }>("/api/quickplay", { playerId: getPlayerId(), fresh: true, numPlayers });
+export const quickStartNew = (numPlayers: PlayerCount, botLevel: BotLevel = "normal") =>
+  api<{ code: string }>("/api/quickplay", { playerId: getPlayerId(), fresh: true, numPlayers, botLevel });
+export const getLobbyStats = () => api<{ joinable: number; playersOnline: number }>("/api/lobby");
 export const createRoom = (isPublic: boolean, numPlayers: PlayerCount) =>
   api<{ code: string }>("/api/rooms", { playerId: getPlayerId(), isPublic, numPlayers });
 export const getRoom = (code: string) => api<RoomInfo>(`/api/rooms/${encodeURIComponent(code)}`);

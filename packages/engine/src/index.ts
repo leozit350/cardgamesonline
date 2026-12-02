@@ -1,5 +1,6 @@
 export * from "./types";
 export * from "./protocol";
+export * from "./botDelay";
 export * from "./playerCounts";
 export { makeDeck } from "./deck";
 export { createGame, applyAction, startNextRound, legalActions, isLegal, totals } from "./game";

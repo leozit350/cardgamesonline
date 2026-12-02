@@ -246,7 +246,22 @@ function pickIndex(scores: number[], level: BotLevel, rng: () => number): number
   return order[0];
 }
 
-export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => number = Math.random): Action {
+/** Optional limits for hard's sampling/lookahead (default: none). */
+export interface BotOptions {
+  /** Stop sampling once this many ms are spent and use the best result so far. Also caps the
+   * amount of simulation work (~8 simulated moves per ms) so it holds where clocks do not
+   * advance during CPU work (Cloudflare Workers). Always returns a legal action. */
+  budgetMs?: number;
+}
+
+const nowMs = (): number => {
+  const p = (globalThis as unknown as { performance?: { now(): number } }).performance;
+  return p ? p.now() : Date.now();
+};
+
+export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => number = Math.random, opts_?: BotOptions): Action {
+  const t0 = nowMs();
+  const budget = opts_?.budgetMs;
   const seat = view.viewer;
   if (seat === null) throw new Error("bot needs a seat view");
   const me = view.seats[seat];
@@ -278,7 +293,8 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
   if (opts.length === 0) throw new Error("no legal action");
   if (hard && opts.length > 1) {
     const order = opts.map((_, i) => i).sort((x, y) => opts[y].score - opts[x].score).slice(0, TUNE.topK);
-    const look = lookaheadScores(view, seat, ctx, order.map((i) => opts[i].action), worlds.slice(0, TUNE.lookWorlds), rng);
+    const limit = budget === undefined ? null : { deadline: t0 + budget, simCap: Math.max(8, Math.min(TUNE.budget, Math.floor(budget * 8))) };
+    const look = lookaheadScores(view, seat, ctx, order.map((i) => opts[i].action), worlds.slice(0, TUNE.lookWorlds), rng, limit);
     let best = order[0];
     let bs = -Infinity;
     order.forEach((i, k) => {
@@ -322,13 +338,16 @@ function lookaheadScores(
   actions: Action[],
   worlds: HeldCard[][][],
   rng: () => number,
+  limit: { deadline: number; simCap: number } | null = null,
 ): number[] {
   const n = view.numPlayers;
   const totalsSum = new Array<number>(actions.length).fill(0);
   let simCalls = 0;
   let done = 0;
   for (const hands of worlds) {
-    if (done >= 2 && simCalls > TUNE.budget) break; // deterministic work cap keeps decisions fast
+    if (limit) {
+      if (nowMs() > limit.deadline || (done >= 1 && simCalls > limit.simCap)) break;
+    } else if (done >= 2 && simCalls > TUNE.budget) break; // deterministic work cap keeps decisions fast
     done++;
     const state: GameState = {
       config: { numPlayers: n as GameState["config"]["numPlayers"], seed: 0 },
@@ -362,6 +381,7 @@ function lookaheadScores(
       let myTurns = 0;
       let guard = 0;
       while (st.phase === "play" && guard++ < 400) {
+        if (limit && nowMs() > limit.deadline) break;
         if (st.turn === seat && myTurns++ >= TUNE.depth) break;
         const t = st.turn;
         simCalls++;

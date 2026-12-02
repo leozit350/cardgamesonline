@@ -1,4 +1,4 @@
-import type { PlayerCount } from "@pnp/engine";
+import type { BotLevel, PlayerCount } from "@pnp/engine";
 import type { Action, PlayerView, RoomInfo, SeatInfo, ServerMsg } from "@pnp/engine";
 import { Connection, getPlayerId } from "../net";
 import { Emitter, type ChatLine, type GameController, type Update } from "./controller";
@@ -14,6 +14,10 @@ export class OnlineGame extends Emitter implements GameController {
   lastError: string | null = null;
   connected = false;
   notFound = false;
+  /** A bot holds the seat this player left (AFK takeover): they can take it back. */
+  canReclaim = false;
+  /** When the last room message arrived (afkInMs is relative to it). */
+  roomAt = 0;
   private conn: Connection;
   /** A flipHand that bounced off a stale version (bots decide during the flip phase): resent once. */
   private lastFlip: Action | null = null;
@@ -33,12 +37,15 @@ export class OnlineGame extends Emitter implements GameController {
   private onMsg(m: ServerMsg) {
     switch (m.t) {
       case "welcome":
+        this.roomAt = Date.now();
         this.room = m.room;
         this.mySeat = m.you.seat;
         break;
       case "room":
         this.room = m.room;
         this.mySeat = m.youSeat;
+        this.canReclaim = !!m.youCanReclaim;
+        this.roomAt = Date.now();
         break;
       case "state":
         this.view = m.view;
@@ -68,7 +75,9 @@ export class OnlineGame extends Emitter implements GameController {
 
   sit(seat: number) { this.conn.send({ t: "sit", seat }); }
   stand() { this.conn.send({ t: "stand" }); }
-  config(numPlayers: PlayerCount) { this.conn.send({ t: "config", numPlayers }); }
+  config(numPlayers?: PlayerCount, botLevel?: BotLevel) { this.conn.send({ t: "config", numPlayers, botLevel }); }
+  continueWithout(seat: number) { this.conn.send({ t: "continueWithout", seat }); }
+  reclaim() { this.conn.send({ t: "reclaim" }); }
   start() { this.conn.send({ t: "start" }); }
   send(action: Action) {
     this.lastFlip = action.type === "flipHand" ? action : null;
