@@ -175,7 +175,11 @@ table.score td .badge { margin-left: 6px; }
 @media (max-width: 760px) { .chat-body ul { height: 100px; } }
 .show-cards .card.lifted { opacity: .35; outline: 3px dashed #ffd166; outline-offset: -3px; background-blend-mode: normal; }
 .chip.ss .sslabel { font-size: .72rem; margin-left: 2px; white-space: nowrap; } .me-panel .chip.ss { padding: 1px 8px 1px 5px; }
-.action-bar.carrying { min-height: 48px; justify-content: center; }
+/* Constant action-bar height (two text lines + one button row) so nothing above it moves
+   when the message or buttons change, e.g. while carrying a scouted card. */
+.action-bar .combo { min-height: 2.6em; display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.3; }
+.action-bar .btn-row { min-height: 44px; align-items: center; }
+.action-bar .end-quiet { opacity: .8; font-weight: 600; }
 /* flip zone: beside the show (not between show and hand), as tall as the show cards */
 .show-row { display: flex; align-items: stretch; justify-content: center; gap: 10px; max-width: 100%; min-width: 0; }
 .zone-spacer { flex-shrink: 1; min-width: 0; }

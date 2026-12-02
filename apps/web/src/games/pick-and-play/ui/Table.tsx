@@ -498,11 +498,20 @@ function FlipZone({ flipped }: { flipped: boolean }) {
       // Everything above the show's cards, with a clear gap so picking a card up never starts inside the zone.
       const gap = innerWidth <= 760 ? 24 : 36;
       const bottom = c.top - gap;
-      setBox({ position: "fixed", left: f.left + 8, width: f.width - 16, top, height: Math.max(70, bottom - top) });
+      // The gap above the cards always wins: if space is tight the zone grows upward over the opponents' row instead.
+      const height = Math.max(90, bottom - top);
+      setBox({ position: "fixed", left: f.left + 8, width: f.width - 16, top: bottom - height, height });
     };
-    measure();
-    addEventListener("resize", measure);
-    return () => removeEventListener("resize", measure);
+    // Re-measure every frame while carrying so the zone always tracks the show's position.
+    let raf = 0, last = "";
+    const loop = () => {
+      const f = felt.getBoundingClientRect(), c = cards.getBoundingClientRect();
+      const key = `${f.left},${f.width},${c.top}`;
+      if (key !== last) { last = key; measure(); }
+      raf = requestAnimationFrame(loop);
+    };
+    loop();
+    return () => cancelAnimationFrame(raf);
   }, []);
   // Rendered into <body>: ancestors with transforms/filters would otherwise offset position: fixed.
   return (
@@ -560,7 +569,8 @@ function ActiveShow({ v, nameOf, local, clickable, lifted, onPick, noChips, zone
         {n === 0 && <div class="muted">All cards were taken</div>}
       </div>
       </div>
-      {clickable && <div class="hint">Pick up the left or right end card to scout it</div>}
+      {/* Keep the hint's space while carrying (hidden, not removed) so the show never shifts. */}
+      {(clickable || lifted) && <div class="hint" style={lifted ? { visibility: "hidden" } : undefined}>Pick up the left or right end card to scout it</div>}
       {noChips && v.active && v.active.owner !== v.viewer && <div class="hint warn-hint">No scout chips left — you must Show</div>}
     </div>
   );
@@ -665,8 +675,13 @@ function ActionBar(p: {
       <div class="btn-row">
         {!p.carry && myTurn && (p.sel?.length ?? 0) >= 2 && <button class="btn small ghost" onClick={p.onClear}>Clear</button>}
         {p.pending && <button class="btn small" onClick={p.onCancel}>Undo</button>}
-        {p.pending && <button class="btn primary" autoFocus onClick={p.onEnd}>{p.limited ? "Confirm scout" : "End turn (scout only)"}</button>}
-        {!p.carry && !(p.pending && p.limited) && <button class="btn primary" disabled={!myTurn || !p.combo?.ok || (!!p.pending && !p.ssAvailable)} onClick={p.onShow} title={p.pending && !p.ssAvailable ? "Scout & Show already used this round" : undefined}>{p.pending ? "Show (Scout & Show)" : "Show"}</button>}
+        {/* With cards selected the player is heading for a Show, so "End turn" steps back to a quiet
+            secondary button to avoid ending the turn by accident. */}
+        {p.pending && (p.sel?.length ?? 0) > 0
+          ? <button class="btn small ghost end-quiet" onClick={p.onEnd}>{p.limited ? "Confirm scout" : "End turn (scout only)"}</button>
+          : p.pending && <button class="btn primary" autoFocus onClick={p.onEnd}>{p.limited ? "Confirm scout" : "End turn (scout only)"}</button>}
+        {/* The Show button stays in the layout while carrying (hidden) so the bar's height never changes. */}
+        {!(p.pending && p.limited) && <button class="btn primary" style={p.carry ? { visibility: "hidden" } : undefined} disabled={!!p.carry || !myTurn || !p.combo?.ok || (!!p.pending && !p.ssAvailable)} onClick={p.onShow} title={p.pending && !p.ssAvailable ? "Scout & Show already used this round" : undefined}>{p.pending ? "Show (Scout & Show)" : "Show"}</button>}
       </div>
     </div>
   );
