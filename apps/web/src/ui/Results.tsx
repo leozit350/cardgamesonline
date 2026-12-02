@@ -12,10 +12,11 @@ export function RoundResults({ v, ctrl, ev, nameOf }: { v: PlayerView; ctrl: Gam
   const fallback = !ev || ev.round !== v.round;
   const rows = v.seats.map((s) => {
     const idx = s.seat;
-    const b = !fallback ? ev!.breakdown[idx] : { captured: s.captured, tokens: s.scoutTokens, handPenalty: v.roundEnder === idx ? 0 : s.handSize };
-    const score = !fallback ? ev!.scores[idx] : s.roundScores[s.roundScores.length - 1] ?? b.captured + b.tokens - b.handPenalty;
+    const b = !fallback ? ev!.breakdown[idx] : { captured: s.captured, tokens: s.scoutTokens, handPenalty: v.roundEnder === idx ? 0 : s.handSize, chips: v.limitedScouts ? s.scoutChips : 0 };
+    const score = !fallback ? ev!.scores[idx] : s.roundScores[s.roundScores.length - 1] ?? b.captured + b.tokens - b.handPenalty + (b.chips ?? 0);
     return { seat: idx, b, score, total: s.total };
   });
+  const showChips = v.limitedScouts || rows.some((r) => (r.b.chips ?? 0) > 0);
   const ender = !fallback ? ev!.ender : v.roundEnder;
   const left = ctrl.kind === "solo" && (ctrl as SoloGame).nextRoundAt ? Math.max(0, Math.ceil(((ctrl as SoloGame).nextRoundAt! - now) / 1000)) : null;
   return (
@@ -24,13 +25,14 @@ export function RoundResults({ v, ctrl, ev, nameOf }: { v: PlayerView; ctrl: Gam
         <h2>Round {v.round + 1} results</h2>
         <p class="muted">{!fallback && ev!.reason === "emptyHand" ? `${nameOf(ender ?? 0)} emptied ${ender === v.viewer ? "your" : "their"} hand.` : `Nobody beat ${nameOf(ender ?? 0, false)}'s show.`}</p>
         <table class="score">
-          <thead><tr><th>Player</th><th title="Captured cards">Captured</th><th title="Scout tokens">Tokens</th><th title="Cards left in hand">Hand</th><th>Round</th><th>Total</th></tr></thead>
+          <thead><tr><th>Player</th><th title="Captured cards">Captured</th>{!v.limitedScouts && <th title="Scout tokens">Tokens</th>}<th title="Cards left in hand">Hand</th>{showChips && <th title="Unspent scout chips, 1 point each">Unspent chips</th>}<th>Round</th><th>Total</th></tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.seat} class={r.seat === v.viewer ? "you" : ""}>
                 <td>{nameOf(r.seat, false)}{r.seat === ender && <span class="badge ok" title="Ended the round: no hand penalty">ender</span>}</td>
-                <td>+{r.b.captured}</td><td>+{r.b.tokens}</td>
+                <td>+{r.b.captured}</td>{!v.limitedScouts && <td>+{r.b.tokens}</td>}
                 <td>{r.seat === ender ? <span class="muted">exempt</span> : `−${r.b.handPenalty}`}</td>
+                {showChips && <td>+{r.b.chips ?? 0}</td>}
                 <td><b>{r.score >= 0 ? "+" : "−"}{Math.abs(r.score)}</b></td>
                 <td><b>{r.total}</b></td>
               </tr>

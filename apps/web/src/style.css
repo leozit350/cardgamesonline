@@ -260,3 +260,19 @@ html, body { overflow-x: hidden; }
   .cnt { font-size: .65rem; padding: 0 4px; }
 }
 .gh-link { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+
+/* scout chips (2-player variant) */
+.chip.pips { gap: 3px; padding: 3px 7px; }
+.pip { width: 11px; height: 11px; border-radius: 50%; background: #ffd166; border: 1.5px solid #b86e00; box-sizing: border-box; }
+.pip.off { background: transparent; border-color: rgba(0,0,0,.3); opacity: .5; }
+.opps.top.single .opp { flex: 0 1 340px; max-width: 340px; margin: 0 auto; }
+.show .hint.warn-hint { color: #ffd166; font-weight: 700; }
+@media (max-width: 760px) {
+  .opps.top.single .opp { flex: 0 1 80%; max-width: 80%; }
+  .pip { width: 8px; height: 8px; } .chip.pips { padding: 2px 4px; gap: 2px; }
+}
+@media (max-width: 760px) {
+  table.score th { font-size: .6rem; letter-spacing: 0; padding: 4px 2px; }
+  table.score td .badge { display: block; margin: 2px 0 0; width: max-content; }
+  .overlay .panel { padding: 12px 8px; }
+}

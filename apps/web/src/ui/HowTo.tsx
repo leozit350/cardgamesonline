@@ -11,7 +11,7 @@ export function HowTo({ onClose }: { onClose?: () => void }) {
   return (
     <div class="howto">
       <h2>How to play</h2>
-      <p>Pick &amp; Play is for {MIN_PLAYERS} to {MAX_PLAYERS} players. Every card has two numbers, one at each end, and the one at the top counts. You can never reorder your hand. The aim: score the most points over all rounds (one round per player).</p>
+      <p>Pick &amp; Play is for {MIN_PLAYERS} to {MAX_PLAYERS} players. Every card has two numbers, one at each end, and the one at the top counts. You can never reorder your hand. The aim: score the most points over all rounds (3 to 5 players play one round each; 2 players play two).</p>
       <div class="ex"><Row cards={[h(1, 3, 8), h(1, 3, 8, true)]} /><span>Same card, two values: the big number on top counts, the small one at the bottom is the other side. Turn the card around and they swap.</span></div>
 
       <h3>Each round</h3>
@@ -31,6 +31,8 @@ export function HowTo({ onClose }: { onClose?: () => void }) {
       <h3>Round end and scoring</h3>
       <p>A round ends when someone shows their last card, or when everyone else scouts and the turn comes back to the owner of the table cards.</p>
       <p>Each player scores <b>captured cards + tokens - cards left in hand</b>. The player who ended the round does not lose points for cards in hand. Highest total after the last round wins.</p>
+      <h3>2 players</h3>
+      <p>With two players the deck loses its 9/10 card (44 cards). You get 11 cards each and play <b>two rounds</b>; the other 22 cards are dealt for round 2. There is no Scout &amp; Show. Instead each player has <b>3 scout chips</b> per round: every Scout spends a chip (and the show's owner gets no token), and <b>after scouting it is still your turn</b>, so you scout again or Show. You can never pass. The round ends when someone empties their hand, or when you cannot Show and have no chips left. Every <b>unspent chip is worth 1 point</b>.</p>
       <p class="fine">Pick &amp; Play is an unofficial fan re-implementation of the rules of the card game SCOUT (by Kei Kajino, Oink Games). Not affiliated with or endorsed by them. All art is original.</p>
       {onClose && <button class="btn" onClick={onClose}>Got it</button>}
     </div>

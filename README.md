@@ -2,7 +2,7 @@
 
 **Play now: https://leozit350.github.io/cardgamesonline/**
 
-A web card game for 3–5 players. Build the strongest run or set from cards you can't
+A web card game for 2–5 players. Build the strongest run or set from cards you can't
 reorder, or grab a card from someone else's show to improve your hand. You can play
 online with friends, use quick play and drop into a game in progress (you take over a
 bot's seat), or play solo against bots in your browser.

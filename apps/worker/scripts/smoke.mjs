@@ -74,11 +74,42 @@ const Hc = client(hard.code, "Hana", idH);
 for (let i = 0; i < 40 && !(botEvents.has("handFlipped") && (botEvents.has("show") || botEvents.has("scout"))); i++) await sleep(500);
 const hardOk = hinfo.botLevel === "hard" && hinfo.seats.filter((x) => x.kind === "bot").every((x) => x.botLevel === "hard") && botEvents.size > 0 && Hc.errors.length === 0;
 console.log("hard game", hard.code, hinfo.botLevel, [...botEvents], hardOk ? "ok" : "BAD");
+// 2-player quick start: a human plus one bot; consecutive bot turns (scouts keep the turn) must not stall.
+const id2 = rid();
+const two = await post("/api/quickplay", { playerId: id2, fresh: true, numPlayers: 2 });
+const tinfo = await (await fetch(`${BASE}/api/rooms/${two.code}`)).json();
+let twoBotMoves = 0;
+const T = new WebSocket(`${WS}/api/rooms/${two.code}/ws`);
+let tView = null, tSeat = null, tryIdx = 0;
+const tMove = () => {
+  const v = tView;
+  if (!v || v.phase !== "play" || v.turn !== tSeat) return;
+  const me = v.seats[tSeat];
+  const canScout = v.active && v.active.owner !== tSeat && v.active.cards.length > 0 && me.scoutChips > 0;
+  const action = canScout ? { type: "scout", fromEnd: "left", flip: false, insertAt: 0 } : { type: "show", start: tryIdx % me.handSize, end: tryIdx % me.handSize };
+  T.send(JSON.stringify({ t: "action", version: v.version, action }));
+};
+T.addEventListener("open", () => T.send(JSON.stringify({ t: "hello", playerId: id2, name: "Tess" })));
+T.addEventListener("message", (ev) => {
+  const m = JSON.parse(ev.data);
+  if (m.t === "welcome") tSeat = m.you.seat;
+  if (m.t === "error" && m.code === "does_not_beat") { tryIdx++; tMove(); }
+  if (m.t !== "state") return;
+  tView = m.view; tryIdx = 0;
+  for (const e of m.events) if ((e.type === "show" || e.type === "scout") && e.seat !== tSeat) twoBotMoves++;
+  const v = m.view;
+  if (v.phase === "flip" && !v.seats[tSeat].flipDecided) T.send(JSON.stringify({ t: "action", version: v.version, action: { type: "flipHand", flip: false } }));
+  else tMove();
+});
+for (let i = 0; i < 30 && twoBotMoves < 3; i++) await sleep(500);
+const twoOk = tinfo.numPlayers === 2 && tinfo.seats.length === 2 && tinfo.status === "playing" && tView?.numPlayers === 2 && tView?.limitedScouts === true && tView?.totalRounds === 2 && twoBotMoves >= 3;
+console.log("2-player game", two.code, tinfo.numPlayers, tinfo.status, "bot moves", twoBotMoves, twoOk ? "ok" : "BAD");
+T.close();
 const lob = await (await fetch(`${BASE}/api/lobby`)).json();
 const lobOk = typeof lob.joinable === "number" && typeof lob.playersOnline === "number";
 console.log("lobby stats", JSON.stringify(lob), lobOk ? "ok" : "BAD");
 Hc.ws.close();
 A.ws.close(); B.ws.close();
-const ok = freshOk && hardOk && lobOk && A.seat !== null && B.seat !== null && A.seat !== B.seat && botEvents.has("handFlipped") && (botEvents.has("show") || botEvents.has("scout"));
+const ok = freshOk && twoOk && hardOk && lobOk && A.seat !== null && B.seat !== null && A.seat !== B.seat && botEvents.has("handFlipped") && (botEvents.has("show") || botEvents.has("scout"));
 console.log(ok ? "SMOKE OK" : "SMOKE FAILED");
 process.exit(ok ? 0 : 1);

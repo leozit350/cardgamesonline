@@ -1,5 +1,5 @@
 import { useRerender } from "./hooks";
-import { beats, classifyShow, topValue, type Action, type GameEvent, type HeldCard, type PlayerView, type SeatView } from "@pnp/engine";
+import { PLAYER_COUNT_RULES, beats, classifyShow, topValue, type Action, type GameEvent, type HeldCard, type PlayerView, type SeatView } from "@pnp/engine";
 import type { CSSProperties } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { cancelFlip, flyBack, flipStack, prefersReducedMotion, runEvents, snapshot, snapshotCards, type OldCard } from "../anim";
@@ -61,6 +61,8 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const [pending, setPending] = useState<{ fromEnd: "left" | "right"; flip: boolean; insertAt: number } | null>(null);
   const [hoverGap, setHoverGap] = useState<number | null>(null);
   const [sent, setSent] = useState(false);
+  // 2-player variant: I scouted earlier this turn and the turn stayed with me (until I Show).
+  const [again, setAgain] = useState(false);
   const [flipPreview, setFlipPreview] = useState(false);
   const flipSnap = useRef<OldCard[] | null>(null);
 
@@ -82,6 +84,10 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         return `${who(e.seat)} ${verb(e.seat, "showed", "showed")} a ${kindName(e.kind, e.cards.length)} from ${slotsText(e.start, e.end)}` +
           (e.captured ? ` and captured ${e.captured}` : "");
       case "scout": {
+        if (oldV?.limitedScouts) {
+          const left = Math.max(0, (oldV.seats[e.seat]?.scoutChips ?? 1) - 1);
+          return `${who(e.seat)} scouted (${left} chip${left === 1 ? "" : "s"} left)`;
+        }
         const idx = e.fromEnd === "left" ? 0 : (oldV?.active?.cards.length ?? 1) - 1;
         const oc = oldV?.active?.cards[idx];
         const val = oc ? topValue(oc) : topValue({ card: e.card, flipped: e.flipped });
@@ -117,6 +123,8 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
           const t = describe(e, old);
           if (t) addLog(t);
           if (e.type === "roundEnd") setLastEnd(e);
+          if (e.type === "scout" && e.seat === u.view.viewer) setAgain(true);
+          else if (e.type === "show" || e.type === "roundStart" || e.type === "roundEnd") setAgain(false);
         }
         shownRef.current = u.view;
         setShown(u.view);
@@ -263,16 +271,20 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const localHand = pending && takenCard ? insertHeld(baseHand, pending.insertAt, { card: takenCard.card, flipped: takenCard.flipped !== pending.flip }) : baseHand;
   const localActive = pending ? (pending.fromEnd === "left" ? activeCards.slice(1) : activeCards.slice(0, -1)) : activeCards;
 
-  const canScout = myTurn && !!v.active && v.active.owner !== me && activeCards.length > 0 && !pending;
+  const limited = v.limitedScouts;
+  const chipsLeft = meView?.scoutChips ?? 0;
+  const noChips = limited && chipsLeft <= 0;
+  const canScout = myTurn && !!v.active && v.active.owner !== me && activeCards.length > 0 && !pending && !noChips;
   const carried: HeldCard | null = carry && v.active
     ? (() => { const c = v.active!.cards[carry.fromEnd === "left" ? 0 : activeCards.length - 1]; return c ? { card: c.card, flipped: c.flipped !== carry.flip } : null; })()
     : null;
-  const ssAvailable = !!meView?.scoutShowAvailable;
+  const ssAvailable = !limited && !!meView?.scoutShowAvailable;
 
   // combo analysis
   const combo = (() => {
     if (!selIdx.length) return null;
     if (!sel) return { ok: false, text: "Selected cards must be next to each other" };
+    if (pending && limited) return { ok: false, text: "Confirm your scout first (or Undo)" };
     if (pending && !ssAvailable) return { ok: false, text: "Scout & Show already used this round" };
     const cards = localHand.slice(sel.a, sel.b + 1);
     const kind = classifyShow(cards);
@@ -287,6 +299,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     if (!sel || !combo?.ok) return;
     let action: Action;
     if (pending && !ssAvailable) return;
+    if (pending && limited) return;
     if (pending) action = { type: "scoutShow", fromEnd: pending.fromEnd, flip: pending.flip, insertAt: pending.insertAt, start: sel.a, end: sel.b };
     else action = { type: "show", start: sel.a, end: sel.b };
     if (ctrl.send(action)) setSent(true);
@@ -327,21 +340,21 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const turnName = v.phase === "play" ? nameOf(v.turn) : "";
   const banner = v.phase === "flip"
     ? (meView && !meView.flipDecided ? "Flip decision" : "Waiting for others to decide")
-    : v.phase === "play" ? (me === v.turn ? "Your turn" : `${turnName}'s turn`) : v.phase === "roundEnd" ? "Round over" : "Game over";
+    : v.phase === "play" ? (me === v.turn ? (limited && again ? (noChips ? "Your turn again — you must Show (no chips left)" : `Your turn again — Show or scout (${chipsLeft} chip${chipsLeft === 1 ? "" : "s"} left)`) : "Your turn") : `${turnName}'s turn`) : v.phase === "roundEnd" ? "Round over" : "Game over";
 
   return (
     <div class={`table-screen ${myTurn ? "my-turn" : ""} ${carry ? "carrying" : ""}`} ref={rootRef}>
       <header class="t-head">
         <button class="btn ghost small" onClick={onLeave} aria-label="Leave game">Leave</button>
         <Wordmark height={26} />
-        <div class="round-info" aria-live="polite">Round {Math.min(v.round + 1, v.totalRounds)}/{v.totalRounds}</div>
+        <div class="round-info" aria-live="polite" data-testid="round-info">Round {Math.min(v.round + 1, v.totalRounds)}/{v.totalRounds}</div>
         <label class="toggle small-toggle" title="Show the values of cards you know on opponents' card backs">
           <input type="checkbox" checked={showKnown} onChange={toggleKnown} /> <span>Memory aid</span>
         </label>
       </header>
 
       <div class="felt">
-        <div class="opps top">{top.map((s) => <Opponent key={s} {...oppProps(s)} />)}</div>
+        <div class={`opps top ${top.length === 1 ? "single" : ""}`}>{top.map((s) => <Opponent key={s} {...oppProps(s)} />)}</div>
 
         <div class="centre">
           <div class={`banner ${myTurn ? "me" : ""}`} role="status">{banner}</div>
@@ -349,7 +362,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
             <FlipPanel v={v} flipped={flipPreview} onToggle={toggleFlip} onReady={() => { if (ctrl.send({ type: "flipHand", flip: flipPreview })) setSent(true); }} sent={sent} />
           ) : (
             <ActiveShow
-              v={v} nameOf={nameOf} local={localActive}
+              v={v} nameOf={nameOf} local={localActive} noChips={noChips && myTurn}
               clickable={canScout && !carry} lifted={carry?.fromEnd ?? null}
               onPick={pickup}
             />
@@ -361,12 +374,12 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
           {me !== null && meView && (
             <div class={`me-panel ${v.phase === "play" && v.turn === me ? "turn" : ""}`}>
               <span class="name">{nameOf(me, false)} <small>(you)</small></span>
-              <Chips sv={meView} labelSS />
+              <Chips sv={meView} labelSS limited={limited} />
             </div>
           )}
           {me !== null && v.phase === "play" && (
             <ActionBar
-              myTurn={myTurn} canScout={canScout} carry={carry} carried={carried} pending={pending} ssAvailable={ssAvailable} onEnd={endTurn}
+              myTurn={myTurn} canScout={canScout} carry={carry} carried={carried} pending={pending} ssAvailable={ssAvailable} limited={limited} noChips={noChips} chipsLeft={chipsLeft} onEnd={endTurn}
               combo={combo} sel={selIdx.length ? selIdx : null} onClear={() => setSelIdx([])} onShow={doShow}
               onFlip={flipCarry}
               onCancel={cancelAll}
@@ -406,12 +419,19 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
 
 // ------------------------------------------------------------------ pieces
 
-function Chips({ sv, labelSS }: { sv: SeatView; labelSS?: boolean }) {
+const CHIPS_PER_ROUND = PLAYER_COUNT_RULES[2].scoutChips ?? 3;
+function Chips({ sv, labelSS, limited }: { sv: SeatView; labelSS?: boolean; limited?: boolean }) {
   return (
     <div class="chips">
       <span class="chip" data-captured={sv.seat} title="Captured cards" aria-label={`Captured ${sv.captured}`}><Icon k="cap" />{sv.captured}</span>
+      {limited ? (
+        <span class="chip pips" data-chips={sv.seat} title={`Scout chips: ${sv.scoutChips} left`} aria-label={`${sv.scoutChips} scout chips left`}>
+          {Array.from({ length: CHIPS_PER_ROUND }, (_, i) => <span key={i} class={`pip ${i < sv.scoutChips ? "on" : "off"}`} />)}
+        </span>
+      ) : <>
       <span class="chip" data-token={sv.seat} title="Scout tokens" aria-label={`Tokens ${sv.scoutTokens}`}><Icon k="tok" />{sv.scoutTokens}</span>
       <span class={`chip ss ${sv.scoutShowAvailable ? "on" : "off"}`} title={sv.scoutShowAvailable ? "Scout & Show available" : "Scout & Show used"} aria-label={sv.scoutShowAvailable ? "Scout and Show available" : "Scout and Show used"}><Icon k="ss" />{labelSS && <span class="sslabel">{sv.scoutShowAvailable ? "Scout & Show ready" : "Scout & Show used"}</span>}</span>
+      </>}
       <span class="chip total" title="Total score (previous rounds)" aria-label={`Total ${sv.total}`}><Icon k="sum" />{sv.total}</span>
     </div>
   );
@@ -439,7 +459,7 @@ function Opponent({ v, seat, info, showKnown, nameOf }: { v: PlayerView; seat: n
         {v.phase === "flip" && <span class={`badge ${sv.flipDecided ? "ok" : "wait"}`}>{sv.flipDecided ? "decided" : "deciding"}</span>}
         <span class="cnt" title="Cards in hand">{sv.handSize}</span>
       </div>
-      <Chips sv={sv} />
+      <Chips sv={sv} limited={v.limitedScouts} />
       <div class="fan" data-fan={seat} ref={fanRef} style={fanStyle} aria-label={`${nameOf(seat, false)} has ${sv.handSize} cards`}>
         {Array.from({ length: sv.handSize }, (_, i) => (
           <CardBack key={i} data-slot={`${seat}:${i}`} known={showKnown ? sv.opponentSlots?.[i]?.known : null} />
@@ -449,8 +469,8 @@ function Opponent({ v, seat, info, showKnown, nameOf }: { v: PlayerView; seat: n
   );
 }
 
-function ActiveShow({ v, nameOf, local, clickable, lifted, onPick }: {
-  v: PlayerView; nameOf: (s: number, y?: boolean) => string; local: HeldCard[]; clickable: boolean;
+function ActiveShow({ v, nameOf, local, clickable, lifted, onPick, noChips }: {
+  noChips?: boolean; v: PlayerView; nameOf: (s: number, y?: boolean) => string; local: HeldCard[]; clickable: boolean;
   lifted: "left" | "right" | null; onPick: (e: "left" | "right", ev: PointerEvent | null) => void;
 }) {
   const a = v.active;
@@ -489,6 +509,7 @@ function ActiveShow({ v, nameOf, local, clickable, lifted, onPick }: {
         {n === 0 && <div class="muted">All cards were taken</div>}
       </div>
       {clickable && <div class="hint">Pick up the left or right end card to scout it</div>}
+      {noChips && v.active && v.active.owner !== v.viewer && <div class="hint warn-hint">No scout chips left — you must Show</div>}
     </div>
   );
 }
@@ -567,7 +588,7 @@ function LogBox({ log, open, onToggle }: { log: LogLine[]; open: boolean; onTogg
 
 function ActionBar(p: {
   myTurn: boolean; canScout: boolean; carry: { fromEnd: string; flip: boolean; kbd: boolean } | null; carried: HeldCard | null;
-  pending: unknown; ssAvailable: boolean; onEnd: () => void; combo: { ok: boolean; text: string } | null; sel: number[] | null; onClear: () => void;
+  pending: unknown; ssAvailable: boolean; limited: boolean; noChips: boolean; chipsLeft: number; onEnd: () => void; combo: { ok: boolean; text: string } | null; sel: number[] | null; onClear: () => void;
   onShow: () => void; onFlip: () => void; onCancel: () => void;
   hasActive: boolean; isOwnShow: boolean; waiting: boolean;
 }) {
@@ -576,7 +597,10 @@ function ActionBar(p: {
   if (!myTurn) msg = p.waiting ? "…" : "Waiting for your turn";
   else if (p.carry) msg = `Carrying the ${p.carry.fromEnd} ${p.carried ? topValue(p.carried) : ""}${p.carry.flip ? " (flipped)" : ""}. ${p.carry.kbd ? "Left/Right to choose a gap, Enter to place, F to flip, Esc to put it back." : "Drop in your hand to place · drop anywhere else to put it back."}`;
   else if (p.combo) msg = p.combo.text;
+  else if (p.pending && p.limited) msg = "Card added (green outline). Confirm the scout, or Undo.";
   else if (p.pending) msg = p.ssAvailable ? "Card added (green outline). End your turn, or select cards and Show (Scout & Show)." : "Card added (green outline). Scout & Show already used this round: end your turn.";
+  else if (p.limited && p.noChips && p.hasActive && !p.isOwnShow) msg = "No scout chips left — you must Show. Select neighbouring cards to show.";
+  else if (p.limited && p.hasActive && !p.isOwnShow) msg = `Select neighbouring cards to show, or scout an end card (${p.chipsLeft} chip${p.chipsLeft === 1 ? "" : "s"} left).`;
   else msg = p.hasActive ? "Select neighbouring cards to show, or pick up an end card of the table cards to scout." : "Select neighbouring cards to show.";
   return (
     <div class={`action-bar ${myTurn ? "" : "dim"} ${p.carry ? "carrying" : ""}`}>
@@ -589,8 +613,8 @@ function ActionBar(p: {
         )}
         {!p.carry && myTurn && (p.sel?.length ?? 0) >= 2 && <button class="btn small ghost" onClick={p.onClear}>Clear</button>}
         {p.pending && <button class="btn small" onClick={p.onCancel}>Undo</button>}
-        {p.pending && <button class="btn primary" autoFocus onClick={p.onEnd}>End turn (scout only)</button>}
-        {!p.carry && <button class="btn primary" disabled={!myTurn || !p.combo?.ok || (!!p.pending && !p.ssAvailable)} onClick={p.onShow} title={p.pending && !p.ssAvailable ? "Scout & Show already used this round" : undefined}>{p.pending ? "Show (Scout & Show)" : "Show"}</button>}
+        {p.pending && <button class="btn primary" autoFocus onClick={p.onEnd}>{p.limited ? "Confirm scout" : "End turn (scout only)"}</button>}
+        {!p.carry && !(p.pending && p.limited) && <button class="btn primary" disabled={!myTurn || !p.combo?.ok || (!!p.pending && !p.ssAvailable)} onClick={p.onShow} title={p.pending && !p.ssAvailable ? "Scout & Show already used this round" : undefined}>{p.pending ? "Show (Scout & Show)" : "Show"}</button>}
       </div>
     </div>
   );

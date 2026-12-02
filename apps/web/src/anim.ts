@@ -115,7 +115,7 @@ export async function runEvents(ctx: RunCtx): Promise<void> {
           dst = base ? { ...base } : undefined;
         }
         insertedAt.set(e.seat, { at: e.insertAt, rect: dst ?? null });
-        pulse(q(`[data-token="${e.fromOwner}"]`));
+        if (!newView.limitedScouts) pulse(q(`[data-token="${e.fromOwner}"]`));
         // The viewer's own scout was just dropped by hand: no flight needed.
         if (src && valid(src.rect) && valid(dst) && e.seat !== newView.viewer) {
           const a = clean(src.el);
