@@ -353,6 +353,56 @@ the most exactly-correct predictions, otherwise the victory is shared.
   show suit buttons. Opponents are in one top row. Every deal, bet, play and trick sweep is a
   flight (translate + uniform scale only), with the real element hidden until it lands.
 
+## Beetle Craps rules (authoritative for `packages/beetle-craps-engine`)
+
+- 2-6 players (the public rules summary says 2-6 and gives no separate 2-player rule: with 2 players
+  every offer simply has to be called, since nobody else can have the card). 64 cards: 8 beetle kinds
+  (Rhino Beetle, Stag Beetle, Ladybird, Firefly, Scarab, Weevil, Tiger Beetle, Longhorn) x 8. A card is
+  just its kind (integer 0..7). All cards are dealt one by one from a random seat, so with 3/5/6
+  players a block of seats gets one more card. Hands are hidden, counts are public.
+- A random seat starts. Turn ("offer" phase, actor = the offerer): pick a card from your hand, give it
+  face down to any other player and claim one kind (true or a lie).
+- Then the phase is "respond" and the actor is the **receiver** (`state.turn`):
+  - **call** `{verdict: true|false}` ("the claim is true" / "it is a lie"): the card is revealed. If the
+    receiver was right the last passer (the one who made the latest claim) takes it face up into their
+    row, otherwise the receiver does.
+  - **peek**, then **pass** `{to, claim}`: the receiver secretly looks, then must pass to a seat that
+    has not seen the card (the original offerer and every earlier peeker have), with a new claim.
+    When every other seat has seen it, peek is illegal and the receiver must call.
+- The taker starts the next turn. A player loses when a row has 4 of one kind (checked on taking)
+  or when it is their turn to offer and their hand is empty. The game ends at once; that seat is the
+  only loser. `rematch(state)` deals a new game.
+- Hidden info: the card in transit is visible only to seats in `transit.seen` (the offerer and
+  peekers); all claims and the chain are public, as is `history` (every revealed card with its chain,
+  used by bots to read how often a player's claims are true).
+
+### Beetle Craps implementation notes
+
+- Engine `@cgo/beetle-craps-engine`: `newGame`, `apply` (throws `RuleError`), `rematch`,
+  `legalActions`, `isLegal`, `passTargets`, `viewFor`, `chooseBotAction(view, level, rng?)`,
+  `botDelayMs`/`ANIM_MS`. Actions `offer {card,to,claim}`, `call {verdict}`, `peek`, `pass {to,claim}`.
+  Events carry no hidden card (`offer`/`pass` do not name it; `reveal` does).
+- Bots share one expected-cost model (danger of taking a kind rises with the row count; instant loss
+  at 4 or with an empty hand). Receiving: belief the claim is true from the claimant's honesty and
+  card counting (kinds not yet face up or in my hand), then compare true / false / peek-and-pass.
+  Offering and passing: pick (card, target, claim) by how the target will likely react. Normal uses a
+  flat honesty prior and a simple target model. Hard adds the public `history` lying statistics, models
+  the target as a cost-minimising receiver (including its own danger) and picks by soft-max, which
+  mixes bluffs. Easy is normal with noisy beliefs and random slips. All are cheap (< 1 ms), so no budget.
+- Server: `BeetleRoom` / `BeetleLobby` (bindings `BEETLE_ROOM` / `BEETLE_LOBBY`, migration `v7`) in
+  `apps/worker/src/beetle-craps/`, adapted from Prediction. No rounds, so no `nextRound`. The seat on
+  the clock (AFK timer, bot scheduling, away handling) is always `state.turn`, which is the receiver
+  while a card is in transit. `holdForDeal()` delays the first bot move of a game (no move yet).
+  Routes under `/api/beetle-craps/`, stats key `beetle-craps`. Smoke: `scripts/smoke-beetle.mjs`.
+- Web: `apps/web/src/games/beetle-craps/` (debug hook `window.__bc`, CSS scoped `.bc`/`bc-`).
+  Opponents in one top row with their face-up rows as small tokens with counts (glow at 3 of a kind),
+  the card in transit in the middle with the chain of claims, my row and hand at the bottom. Offer:
+  drag a card onto a player (or tap card, tap player); the card flies to the middle and the beetle
+  picker appears. Receive: True / False / Peek & pass; after peeking the card turns face up for you,
+  pick a player who has not seen it and a claim. Deal, offer, peek flip, pass, reveal flip and the
+  card landing in the taker's row are flights (translate + uniform scale only, real element hidden
+  until landing).
+
 ## Web client (Vite + Preact, GitHub Pages)
 
 - `VITE_SERVER_URL` env var for the worker base URL (default `http://localhost:8787`).
