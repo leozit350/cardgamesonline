@@ -2,6 +2,8 @@ import { MAX_PLAYERS, MIN_PLAYERS } from "@pnp/engine";
 import type { GameEntry } from "../hub/types";
 import { MAX_PLAYERS as BZ_MAX, MIN_PLAYERS as BZ_MIN } from "@cgo/bazaar-run-engine";
 import { Thumb as BazaarRunThumb } from "./bazaar-run/Thumb";
+import { MAX_PLAYERS as WF_MAX, MIN_PLAYERS as WF_MIN } from "@cgo/wolf-in-the-forest-engine";
+import { Thumb as WolfThumb } from "./wolf-in-the-forest/Thumb";
 import { MAX_PLAYERS as F0_MAX, MIN_PLAYERS as F0_MIN } from "@cgo/frame-0-engine";
 import { Thumb as Frame0Thumb } from "./frame-0/Thumb";
 import { MAX_PLAYERS as TG_MAX, MIN_PLAYERS as TG_MIN } from "@cgo/the-group-engine";
@@ -53,6 +55,17 @@ export const GAMES: GameEntry[] = [
     Thumb: TheGroupThumb,
     statsKey: "the-group",
     load: () => import("./the-group"),
+  },
+  {
+    id: "wolf-in-the-forest",
+    name: "The Wolf in the Forest",
+    tagline: "A two-player trick-taking duel: win the right number of tricks and bend the rules with sly odd-numbered cards.",
+    credit: "An unofficial fan recreation of the card game The Fox in the Forest (Joshua Buergel, Foxtrot Games / Renegade Game Studios). Not affiliated.",
+    players: WF_MIN === WF_MAX ? `${WF_MAX} players` : `${WF_MIN}–${WF_MAX} players`,
+    route: "#/wolf-in-the-forest",
+    Thumb: WolfThumb,
+    statsKey: "wolf-in-the-forest",
+    load: () => import("./wolf-in-the-forest"),
   },
 ];
 

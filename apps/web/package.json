@@ -12,6 +12,7 @@
     "@cgo/frame-0-engine": "*",
     "@cgo/bazaar-run-engine": "*",
     "@cgo/the-group-engine": "*",
+    "@cgo/wolf-in-the-forest-engine": "*",
     "@pnp/engine": "*",
     "preact": "^11.2.0"
   },
