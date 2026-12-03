@@ -90,7 +90,7 @@ export class SoloGame extends Emitter implements GameController {
       return;
     }
     // bots may communicate between tricks, whoever leads
-    const comm = pendingBotCommunication(this.state, (i) => (i > 0 ? this.level : null));
+    const comm = pendingBotCommunication(this.state, (i) => (i > 0 ? this.levelOf(i) : null));
     if (comm) {
       const version = s.version;
       this.botTimer = this.after(botDelayMs(this.lastEvents, this.lastActorBot), () => {
