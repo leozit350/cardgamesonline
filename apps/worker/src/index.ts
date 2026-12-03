@@ -20,6 +20,8 @@
 //   GET  /api/frame-0/rooms/:code, GET /api/frame-0/rooms/:code/ws   (Frame0Room / Frame0Lobby DOs)
 // Routes for Bazaar Run (2 players only, see packages/bazaar-run-engine/src/protocol.ts), same shapes under /api/bazaar-run/
 //   (BazaarRoom / BazaarLobby DOs).
+// Routes for The Wolf in the Forest (2 players only, see packages/wolf-in-the-forest-engine/src/protocol.ts), same shapes under
+//   /api/wolf-in-the-forest/ (WolfRoom / WolfLobby DOs).
 // The client sends its own random playerId so the server can reserve a seat for it
 // (30 s) before it opens the WebSocket. CORS origins come from env ALLOWED_ORIGINS
 // (comma separated, "*" allowed). Durable Objects: Room (one per code), Lobby (singleton).
@@ -27,6 +29,7 @@
 import { DEFAULT_PLAYERS, isPlayerCount } from "@pnp/engine";
 import { DEFAULT_PLAYERS as F0_DEFAULT_PLAYERS, isPlayerCount as isF0PlayerCount } from "@cgo/frame-0-engine";
 import { DEFAULT_PLAYERS as BR_DEFAULT_PLAYERS, isPlayerCount as isBrPlayerCount } from "@cgo/bazaar-run-engine";
+import { DEFAULT_PLAYERS as WF_DEFAULT_PLAYERS, isPlayerCount as isWfPlayerCount } from "@cgo/wolf-in-the-forest-engine";
 import type { Env } from "./env";
 import { CODE_RE, generateCode, originAllowed, validPlayerId } from "./util";
 
@@ -36,6 +39,8 @@ export { Frame0Room } from "./frame-0/room";
 export { Frame0Lobby } from "./frame-0/lobby";
 export { BazaarRoom } from "./bazaar-run/room";
 export { BazaarLobby } from "./bazaar-run/lobby";
+export { WolfRoom } from "./wolf-in-the-forest/room";
+export { WolfLobby } from "./wolf-in-the-forest/lobby";
 
 function corsHeaders(env: Env, req: Request): Record<string, string> {
   const allow = originAllowed(env, req.headers.get("Origin"));
@@ -106,6 +111,11 @@ export default {
           games["bazaar-run"] = await env.BAZAAR_LOBBY.get(env.BAZAAR_LOBBY.idFromName("lobby")).stats();
         } catch (e) {
           console.error("bazaar-run stats failed", e);
+        }
+        try {
+          games["wolf-in-the-forest"] = await env.WOLF_LOBBY.get(env.WOLF_LOBBY.idFromName("lobby")).stats();
+        } catch (e) {
+          console.error("wolf-in-the-forest stats failed", e);
         }
         return json({ games }, 200, { ...cors, "Cache-Control": "no-store" });
       }
@@ -238,6 +248,64 @@ export default {
         if (!CODE_RE.test(code)) return json({ error: "not_found" }, 404, cors);
         const stub = env.BAZAAR_ROOM.get(env.BAZAAR_ROOM.idFromName(code));
         if (bm[2]) {
+          if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "upgrade_required" }, 426, cors);
+          const origin = req.headers.get("Origin");
+          if (origin && !originAllowed(env, origin)) return json({ error: "origin_not_allowed" }, 403, cors);
+          return stub.fetch(req);
+        }
+        const info = await stub.info();
+        if (!info) return json({ error: "not_found" }, 404, cors);
+        return json(info, 200, cors);
+      }
+
+      // ---- The Wolf in the Forest ----
+      if (path === "/api/wolf-in-the-forest/quickplay" && req.method === "POST") {
+        const body = await readBody(req);
+        if (!validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+        const lobby = env.WOLF_LOBBY.get(env.WOLF_LOBBY.idFromName("lobby"));
+        const fresh = body.fresh === true;
+        let n = WF_DEFAULT_PLAYERS;
+        if (body.numPlayers !== undefined) {
+          if (!isWfPlayerCount(body.numPlayers)) return json({ error: "bad_num_players" }, 400, cors);
+          n = body.numPlayers;
+        }
+        let level: "easy" | "normal" | "hard" = "normal";
+        if (body.botLevel !== undefined) {
+          if (body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard") return json({ error: "bad_bot_level" }, 400, cors);
+          level = body.botLevel;
+        }
+        const code = await lobby.quickplay(body.playerId, fresh, n, level);
+        return json({ code }, 200, cors);
+      }
+
+      if (path === "/api/wolf-in-the-forest/lobby" && req.method === "GET") {
+        const lobby = env.WOLF_LOBBY.get(env.WOLF_LOBBY.idFromName("lobby"));
+        return json(await lobby.stats(), 200, cors);
+      }
+
+      if (path === "/api/wolf-in-the-forest/rooms" && req.method === "POST") {
+        const body = await readBody(req);
+        if (!validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+        const n = body.numPlayers === undefined ? WF_DEFAULT_PLAYERS : body.numPlayers;
+        if (!isWfPlayerCount(n)) return json({ error: "bad_num_players" }, 400, cors);
+        const isPublic = body.isPublic === true;
+        if (body.botLevel !== undefined && body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard") return json({ error: "bad_bot_level" }, 400, cors);
+        const botLevel = body.botLevel as "easy" | "normal" | "hard" | undefined;
+        for (let i = 0; i < 8; i++) {
+          const code = generateCode();
+          const room = env.WOLF_ROOM.get(env.WOLF_ROOM.idFromName(code));
+          const ok = await room.init({ code, isPublic, numPlayers: n, hostId: body.playerId, reservePlayerId: body.playerId, startNow: false, botLevel });
+          if (ok) return json({ code }, 200, cors);
+        }
+        return json({ error: "no_code" }, 503, cors);
+      }
+
+      const wm = path.match(/^\/api\/wolf-in-the-forest\/rooms\/([^/]+)(\/ws)?$/);
+      if (wm && req.method === "GET") {
+        const code = decodeURIComponent(wm[1]).toUpperCase();
+        if (!CODE_RE.test(code)) return json({ error: "not_found" }, 404, cors);
+        const stub = env.WOLF_ROOM.get(env.WOLF_ROOM.idFromName(code));
+        if (wm[2]) {
           if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "upgrade_required" }, 426, cors);
           const origin = req.headers.get("Origin");
           if (origin && !originAllowed(env, origin)) return json({ error: "origin_not_allowed" }, 403, cors);

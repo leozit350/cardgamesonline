@@ -10,6 +10,7 @@
   "dependencies": {
     "@cgo/frame-0-engine": "*",
     "@cgo/bazaar-run-engine": "*",
+    "@cgo/wolf-in-the-forest-engine": "*",
     "@pnp/engine": "*"
   },
   "devDependencies": {
