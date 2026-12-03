@@ -227,3 +227,15 @@
   .wf-panel { padding: 14px 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .wf-hc { transition: none; } }
+
+/* quick reference sheet */
+.wf-qbtn { min-width: 30px; font-weight: 800; }
+.wf-qback { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 12px; }
+.wf-qsheet { background: var(--card, #fff9ec); color: inherit; border-radius: 16px; padding: 14px 16px; max-width: 460px; width: 100%; max-height: 86vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+.wf-qsheet h2 { margin: 0 0 6px; font-size: 1.1rem; }
+.wf-qlist { list-style: none; margin: 0; padding: 0; }
+.wf-qlist li { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: .88rem; border-bottom: 1px solid rgba(0,0,0,.08); }
+.wf-qnum { font-weight: 800; width: 1.4em; text-align: center; }
+.wf-qico { width: 28px; height: 28px; flex: none; color: #fff; background: #3b5e4a; border-radius: 8px; padding: 3px; }
+.wf-qfoot { font-size: .78rem; margin: 8px 0; opacity: .8; }
+.wf-qrow { display: flex; justify-content: space-between; gap: 8px; }

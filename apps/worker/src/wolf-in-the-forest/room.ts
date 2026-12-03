@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { ANIM_MS, SUPPORTED_PLAYER_COUNTS, botDelayMs, isPlayerCount, apply as applyAction, chooseBotAction, newGame as createGame, legalActions, nextRound as startNextRound, viewFor } from "@cgo/wolf-in-the-forest-engine";
+import { ANIM_MS, SUPPORTED_PLAYER_COUNTS, botDelayMs, isPlayerCount, apply as applyAction, chooseBotAction, CLIENT_BOT_BUDGET_MS, newGame as createGame, legalActions, nextRound as startNextRound, viewFor } from "@cgo/wolf-in-the-forest-engine";
 import type { BotLevel, Card, PlayerCount, Action, ApplyResult, ClientMsg, GameEvent, GameState, RoomInfo, SeatInfo, ServerMsg } from "@cgo/wolf-in-the-forest-engine";
 import type { Env } from "../env";
 import type { LobbySummary } from "./lobby";
@@ -19,7 +19,7 @@ interface SeatRec {
   name: string;
   /** Human's id. Kept while a bot holds the seat after a disconnect takeover, so they can reclaim it. */
   playerId: string | null;
-  botLevel: "easy" | "normal" | "hard";
+  botLevel: BotLevel;
   /** Private rooms: this human passed the away timeout (AFK or disconnected); others may continue without them. */
   away?: boolean;
 }
@@ -40,7 +40,10 @@ interface Meta {
   timers: Timer[];
   nextVotes: number[];
 }
-interface Att { hello: boolean; playerId: string; name: string; seat: number | null }
+interface Att { hello: boolean; playerId: string; name: string; seat: number | null; canBot?: boolean }
+
+/** Bot levels the server never computes: a connected player's browser does it (see botTurn / botAction). */
+const isDelegated = (l: BotLevel): boolean => l === "hard" || l === "inhuman";
 
 export interface InitOpts {
   code: string;
@@ -89,6 +92,9 @@ export class WolfRoom extends DurableObject<Env> {
   private lastActorWasBot = false;
   /** A human just arrived at a round nobody has played in yet: no bot moves before this time (the deal animation plays first). */
   private dealHoldUntil = 0;
+  /** The bot move currently delegated to a browser (memory only: the fallback timer covers a restart). */
+  private pendingBot: { seat: number; v: number; pid: string } | null = null;
+  private lastDriver: string | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -254,7 +260,7 @@ export class WolfRoom extends DurableObject<Env> {
         }
         if (n === undefined && lv === undefined) return this.err(ws, "bad_config", "Nothing to change");
         if (n !== undefined && !isPlayerCount(n)) return this.err(ws, "bad_config", `numPlayers must be one of ${SUPPORTED_PLAYER_COUNTS.join(", ")}`);
-        if (lv !== undefined && lv !== "easy" && lv !== "normal" && lv !== "hard") return this.err(ws, "bad_config", "botLevel must be easy, normal or hard");
+        if (lv !== undefined && lv !== "easy" && lv !== "normal" && lv !== "hard" && lv !== "inhuman") return this.err(ws, "bad_config", "botLevel must be easy, normal, hard or inhuman");
         if (n !== undefined && !this.resize(n)) return this.err(ws, "too_many_players", "Too many players seated for that size");
         if (lv !== undefined) { m.botLevel = lv; for (const x of m.seats) if (x.kind === "bot") x.botLevel = lv; }
         this.afterSeatChange();
@@ -321,6 +327,28 @@ export class WolfRoom extends DurableObject<Env> {
         if (m.seats[a.seat]?.away) m.seats[a.seat].away = false;
         this.resetAfk(a.seat, false);
         this.applyResult(res);
+        return;
+      }
+      case "botAction": {
+        const s = this.state;
+        const pb = this.pendingBot;
+        if (!s || !pb || m.status !== "playing") return;
+        const seat = (msg as any).seat;
+        const action = parseAction((msg as any).action);
+        if (!action || !isInt(seat, 0, m.numPlayers - 1) || !isInt((msg as any).version, 0, 1e9)) return;
+        if (pb.pid !== a.playerId || pb.seat !== seat || pb.v !== s.version || msg.version !== s.version) return;
+        if (m.seats[seat]?.kind !== "bot" || this.botSeatToAct() !== seat) return;
+        let res: ApplyResult;
+        try {
+          res = applyAction(s, seat, action);
+        } catch (e) {
+          console.log("botAction rejected", e);
+          return;
+        }
+        this.pendingBot = null;
+        m.timers = m.timers.filter((t) => t.kind !== "bot");
+        this.applyResult(res);
+        this.lastActorWasBot = true;
         return;
       }
       case "nextRound": {
@@ -390,7 +418,7 @@ export class WolfRoom extends DurableObject<Env> {
     }
     m.reservations = m.reservations.filter((r) => r.playerId !== pid);
     if (seat !== null) this.seatHuman(seat, pid, name);
-    const att: Att = { hello: true, playerId: pid, name, seat };
+    const att: Att = { hello: true, playerId: pid, name, seat, canBot: msg.canBot === true };
     ws.serializeAttachment(att);
     if (m.hostId === null && seat !== null) m.hostId = pid;
 
@@ -551,10 +579,12 @@ export class WolfRoom extends DurableObject<Env> {
     const seat = this.botSeatToAct();
     const s = this.state;
     if (seat < 0 || !s) return;
-    const level = this.meta!.seats[seat].botLevel;
+    const lv = this.meta!.seats[seat].botLevel;
+    const level = lv === "easy" ? "easy" : "normal"; // hard / inhuman are computed in a browser; this is the fallback
+    this.pendingBot = null;
     let res: ApplyResult | null = null;
     try {
-      res = applyAction(s, seat, chooseBotAction(viewFor(s, seat), level, Math.random, { budgetMs: 5, maxMoves: 1500 }));
+      res = applyAction(s, seat, chooseBotAction(viewFor(s, seat), level, Math.random));
     } catch (e) {
       console.error("bot action failed, falling back", e);
       try { res = applyAction(s, seat, legalActions(s, seat)[0]); } catch (e2) { console.error("bot fallback failed", e2); }
@@ -601,13 +631,21 @@ export class WolfRoom extends DurableObject<Env> {
       if (this.botSeatToAct() >= 0) {
         if (keepBot) this.addTimer(keepBot);
         else {
-          const delay = botDelayMs(this.lastEvents, this.lastActorWasBot);
-          this.addTimer({ kind: "bot", at: now + delay, v: s!.version });
-        }
-        // Deliberate one-off push: never let the first bot move start while a human is still watching the deal.
-        if (s && s.phase === "play" && s.played.length === 0 && this.dealHoldUntil > now) {
-          const bt = m.timers.find((t) => t.kind === "bot");
-          if (bt && bt.at < this.dealHoldUntil) bt.at = this.dealHoldUntil;
+          let delay = botDelayMs(this.lastEvents, this.lastActorWasBot);
+          // Deliberate one-off push: never let the first bot move start while a human is still watching the deal.
+          if (s && s.phase === "play" && s.played.length === 0 && this.dealHoldUntil > now) delay = Math.max(delay, this.dealHoldUntil - now);
+          const seat = this.botSeatToAct();
+          const level = m.seats[seat].botLevel;
+          const driver = isDelegated(level) ? this.pickDriver() : null;
+          if (driver) {
+            this.pendingBot = { seat, v: s!.version, pid: driver.playerId };
+            this.lastDriver = driver.playerId;
+            this.addTimer({ kind: "bot", at: now + delay + CLIENT_BOT_BUDGET_MS[level as "hard" | "inhuman"] + 4000, v: s!.version });
+            this.send(driver.ws, { t: "botTurn", seat, level, view: viewFor(s!, seat), delayMs: delay });
+          } else {
+            this.pendingBot = null;
+            this.addTimer({ kind: "bot", at: now + delay, v: s!.version });
+          }
         }
       }
     } else if (!m.timers.some((t) => t.kind === "idle")) {
@@ -711,6 +749,23 @@ export class WolfRoom extends DurableObject<Env> {
     const m = this.meta!;
     const now = Date.now();
     m.reservations = m.reservations.filter((r) => r.expires > now);
+  }
+
+  /** A connected, seated, present human whose browser can compute bot moves. */
+  private pickDriver(): { ws: WebSocket; playerId: string } | null {
+    const m = this.meta!;
+    const cands: { ws: WebSocket; playerId: string; seat: number }[] = [];
+    for (const w of this.openSockets()) {
+      const a = this.att(w);
+      if (!a.hello || !a.canBot || a.seat === null) continue;
+      const x = m.seats[a.seat];
+      if (!x || x.kind !== "human" || x.away || x.playerId !== a.playerId) continue;
+      cands.push({ ws: w, playerId: a.playerId, seat: a.seat });
+    }
+    if (cands.length === 0) return null;
+    const prev = cands.find((c) => c.playerId === this.lastDriver);
+    const pick = prev ?? cands.sort((p, q) => p.seat - q.seat)[0];
+    return { ws: pick.ws, playerId: pick.playerId };
   }
 
   private att(ws: WebSocket): Att {

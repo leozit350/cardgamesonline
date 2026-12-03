@@ -36,7 +36,7 @@ export function SuitIcon({ suit, class: cls }: { suit: Suit; class?: string }) {
 }
 
 /** Power glyph (white line art on the suit colour) in a 64 x 64 box. */
-function PowerGlyph({ rank }: { rank: number }) {
+export function PowerGlyph({ rank }: { rank: number }) {
   const s = { fill: "none", stroke: "currentColor", "stroke-width": 3.4, "stroke-linecap": "round" as const, "stroke-linejoin": "round" as const };
   switch (rank) {
     case 1: // Moth
