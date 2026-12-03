@@ -519,7 +519,7 @@ function FlipZone({ flipped }: { flipped: boolean }) {
       <span ref={anchor} hidden />
       {box && createPortal(
         <div class={`flip-zone ${flipped ? "on" : ""}`} data-zone="flip" aria-hidden="true" style={box}>
-          <b>↻ Flip</b><small>move the card up here to flip it · move down to your hand to avoid</small>
+          <b>↻ Flip</b><small>Move the card up here to flip it.</small><small>Drop it in your hand to place it · drop anywhere else to put it back.</small>
         </div>,
         document.body,
       )}
@@ -542,7 +542,7 @@ function ActiveShow({ v, nameOf, local, clickable, lifted, onPick, noChips, zone
         <b>{nameOf(a.owner)}{a.owner === v.viewer ? "r" : "'s"}</b> {n ? kindName(a.kind, n) : "show (empty)"}
       </div>
       <div class="show-row">
-      <div class="show-cards" data-active-owner={a.owner}>
+      <div class="show-cards" data-active-owner={a.owner} style={{ "--n": Math.max(1, n) } as CSSProperties}>
         {cards.map((h, i) => {
           const end = i === 0 ? "left" : i === n - 1 ? "right" : null;
           const can = clickable && end !== null;
@@ -662,7 +662,9 @@ function ActionBar(p: {
   const { myTurn } = p;
   let msg: string;
   if (!myTurn) msg = p.waiting ? "…" : "Waiting for your turn";
-  else if (p.carry) msg = `Carrying the ${p.carry.fromEnd} ${p.carried ? topValue(p.carried) : ""}${p.carry.flip ? " (flipped)" : ""}. ${p.carry.kbd ? "Left/Right to choose a gap, Enter to place, F to flip, Esc to put it back." : "Drop in your hand to place · drop anywhere else to put it back."}`;
+  // While carrying, the bar keeps exactly the same text and buttons (only disabled) so its height can't change;
+  // the carrying instructions are shown in the floating flip zone instead.
+  else if (p.carry && p.carry.kbd) msg = "Left/Right to choose a gap, Enter to place, F to flip, Esc to put it back.";
   else if (p.combo) msg = p.combo.text;
   else if (p.pending && p.limited) msg = "Card added (green outline). Confirm the scout, or Undo.";
   else if (p.pending) msg = p.ssAvailable ? "Card added (green outline). End your turn, or select cards and Show (Scout & Show)." : "Card added (green outline). Scout & Show already used this round: end your turn.";
@@ -671,9 +673,9 @@ function ActionBar(p: {
   else msg = p.hasActive ? "Select neighbouring cards to show, or pick up an end card of the table cards to scout." : "Select neighbouring cards to show.";
   return (
     <div class={`action-bar ${myTurn ? "" : "dim"} ${p.carry ? "carrying" : ""}`}>
-      <div class={`combo ${p.combo && !p.carry ? (p.combo.ok ? "ok" : "bad") : ""}`} aria-live="polite">{msg}</div>
+      <div class={`combo ${p.combo ? (p.combo.ok ? "ok" : "bad") : ""}`} aria-live="polite">{msg}</div>
       <div class="btn-row">
-        {!p.carry && myTurn && (p.sel?.length ?? 0) >= 2 && <button class="btn small ghost" onClick={p.onClear}>Clear</button>}
+        {myTurn && (p.sel?.length ?? 0) >= 2 && <button class="btn small ghost" disabled={!!p.carry} onClick={p.onClear}>Clear</button>}
         {p.pending && <button class="btn small" onClick={p.onCancel}>Undo</button>}
         {/* With cards selected the player is heading for a Show, so "End turn" steps back to a quiet
             secondary button to avoid ending the turn by accident. */}
@@ -681,7 +683,7 @@ function ActionBar(p: {
           ? <button class="btn small ghost end-quiet" onClick={p.onEnd}>{p.limited ? "Confirm scout" : "End turn (scout only)"}</button>
           : p.pending && <button class="btn primary" autoFocus onClick={p.onEnd}>{p.limited ? "Confirm scout" : "End turn (scout only)"}</button>}
         {/* The Show button stays in the layout while carrying (hidden) so the bar's height never changes. */}
-        {!(p.pending && p.limited) && <button class="btn primary" style={p.carry ? { visibility: "hidden" } : undefined} disabled={!!p.carry || !myTurn || !p.combo?.ok || (!!p.pending && !p.ssAvailable)} onClick={p.onShow} title={p.pending && !p.ssAvailable ? "Scout & Show already used this round" : undefined}>{p.pending ? "Show (Scout & Show)" : "Show"}</button>}
+        {!(p.pending && p.limited) && <button class="btn primary" disabled={!!p.carry || !myTurn || !p.combo?.ok || (!!p.pending && !p.ssAvailable)} onClick={p.onShow} title={p.pending && !p.ssAvailable ? "Scout & Show already used this round" : undefined}>{p.pending ? "Show (Scout & Show)" : "Show"}</button>}
       </div>
     </div>
   );

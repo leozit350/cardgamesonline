@@ -85,7 +85,11 @@
 .show { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 100%; }
 .show.empty { padding: 28px 8px; text-align: center; }
 .show-label { font-size: .95rem; }
-.show-cards { display: flex; justify-content: center; max-width: 100%; padding: 6px 4px; --cw: 54px; min-height: calc(var(--cw) * 1.4 + 12px); }
+/* The current play is the focus of the table: size it from the viewport (width and height),
+   and shrink long shows (--n = card count) so they always fit across the screen. */
+.show-cards { display: flex; justify-content: center; max-width: 100%; padding: 6px 4px; --n: 1;
+  --cw: min(clamp(60px, min(7.5vw, 12vh), 116px), calc((100vw - 56px) / (1 + .82 * (var(--n) - 1))));
+  min-height: calc(var(--cw) * 1.4 + 12px); }
 .show-cards .card + .card { margin-left: calc(var(--cw) * -.18); }
 .show-cards .card { box-shadow: 0 3px 8px rgba(0,0,0,.4); }
 .show-cards .card.clickable { cursor: pointer; outline: 3px dashed #ffd166; outline-offset: 2px; transition: transform .12s; }
@@ -146,7 +150,7 @@ table.score td .badge { margin-left: 6px; }
   .opps.l .opp, .opps.r .opp { width: 100%; }
   .opp-head { font-size: .85rem; flex-wrap: wrap; row-gap: 2px; } .opp-head .name { flex: 1 1 4.5em; min-width: 4.5em; } .chip { font-size: .7rem; padding: 0 6px 0 4px; } .chip .ico { width: 11px; height: 11px; }
   .t-head .wordmark { display: none; } .small-toggle span { display: none; }
-  .show-cards { --cw: 44px; } .show-cards .card + .card { margin-left: calc(var(--cw) * -.1); }
+  .show-cards { --cw: min(clamp(50px, min(15vw, 10vh), 76px), calc((100vw - 40px) / (1 + .9 * (var(--n) - 1)))); } .show-cards .card + .card { margin-left: calc(var(--cw) * -.1); }
   .banner { font-size: .95rem; } .log { min-height: 2.4em; font-size: .75rem; }
   .action-bar { padding: 4px 8px; gap: 4px; } .combo { font-size: .85rem; }
   .btn.primary:not(.big) { padding: 7px 16px; }
@@ -235,3 +239,8 @@ table.score td .badge { margin-left: 6px; }
 
 .bot-level { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; font-size: .85rem; }
 .bot-level select { font: inherit; border-radius: 8px; padding: 2px 4px; }
+/* Fixed-height table furniture so the show never shifts: log entries stay on one line
+   (full text in History), and very narrow screens reserve three lines for the action text. */
+.log:not(.open) li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log:not(.open) ul { min-height: 2.8em; }
+@media (max-width: 420px) { .action-bar .combo { min-height: 3.9em; } }
