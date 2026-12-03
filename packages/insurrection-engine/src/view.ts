@@ -28,7 +28,7 @@ export function viewFor(state: GameState, seat: number | null): PlayerView {
     mustOverthrow: state.phase === "action" && state.players[state.turn].coins >= FORCED_OVERTHROW_AT,
     exchangeCards,
     winner: state.winner,
-    log: state.log.map((e) => ({ ...e })),
+    log: state.log.slice(), // events are immutable once logged
     version: state.version,
   };
 }

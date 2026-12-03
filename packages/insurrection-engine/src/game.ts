@@ -6,6 +6,18 @@ import { ACTIONS, FORCED_OVERTHROW_AT, RuleError, fullDeck } from "./rules";
 
 const LOG_CAP = 160;
 
+/** Copy of a state that apply() may mutate. Log events are never mutated after creation, so they are shared. */
+function cloneState(st: GameState): GameState {
+  return {
+    ...st,
+    config: { ...st.config },
+    players: st.players.map((p) => ({ cards: p.cards.slice(), revealed: p.revealed.slice(), coins: p.coins })),
+    deck: st.deck.slice(),
+    pending: st.pending ? { ...st.pending, eligible: st.pending.eligible.slice(), passed: st.pending.passed.slice(), drawn: st.pending.drawn.slice() } : null,
+    log: st.log.slice(),
+  };
+}
+
 export const aliveSeats = (s: GameState): number[] => s.players.map((p, i) => (p.cards.length > 0 ? i : -1)).filter((i) => i >= 0);
 const isAlive = (s: GameState, seat: number): boolean => seat >= 0 && seat < s.players.length && s.players[seat].cards.length > 0;
 
@@ -203,7 +215,7 @@ function resolveChallenge(s: GameState, events: GameEvent[], challenger: number)
 
 export function apply(state: GameState, seat: number, action: Action): ApplyResult {
   if (state.phase === "gameOver") throw new RuleError("bad_phase", "The game is over");
-  const s = clone(state);
+  const s = cloneState(state);
   const events: GameEvent[] = [];
   const p = s.pending;
   switch (action.type) {
