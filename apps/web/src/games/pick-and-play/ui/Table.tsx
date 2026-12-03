@@ -146,7 +146,9 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
 
   // reset local interaction state whenever the view changes
   const version = shown?.version;
-  useEffect(() => { setSel(null); setCarry(null); setPending(null); setHoverGap(null); }, [version]);
+  // Layout effect (runs before paint): the local preview (e.g. a placed scout) is dropped in the same
+  // frame the new view is drawn, so the hand never flashes the old state in between.
+  useLayoutEffect(() => { setSel(null); setCarry(null); setPending(null); setHoverGap(null); }, [version]);
 
   const flipKey = shown ? `${shown.round}:${shown.phase}` : "";
   useEffect(() => { setFlipPreview(false); flipSnap.current = null; cancelFlip(); }, [flipKey]);
@@ -319,7 +321,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   };
   const endTurn = () => {
     if (!pending) return;
-    if (ctrl.send({ type: "scout", fromEnd: pending.fromEnd, flip: pending.flip, insertAt: pending.insertAt })) { setSent(true); setPending(null); }
+    if (ctrl.send({ type: "scout", fromEnd: pending.fromEnd, flip: pending.flip, insertAt: pending.insertAt })) { setSent(true); }
   };
   placeRef.current = placeAt;
   const cancelAll = () => { setCarry(null); setPending(null); setSel(null); setHoverGap(null); };
