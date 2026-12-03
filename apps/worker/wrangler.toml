@@ -29,6 +29,14 @@ class_name = "BazaarRoom"
 name = "BAZAAR_LOBBY"
 class_name = "BazaarLobby"
 
+[[durable_objects.bindings]]
+name = "GROUP_ROOM"
+class_name = "GroupRoom"
+
+[[durable_objects.bindings]]
+name = "GROUP_LOBBY"
+class_name = "GroupLobby"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room", "Lobby"]
@@ -41,3 +49,7 @@ new_sqlite_classes = ["Frame0Room", "Frame0Lobby"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["BazaarRoom", "BazaarLobby"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["GroupRoom", "GroupLobby"]

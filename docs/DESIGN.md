@@ -306,3 +306,28 @@ Bot design guidance:
   returns first, the flag clears. A replaced player can `reclaim` the seat.
 - `GET /api/lobby` -> `{ joinable, playersOnline }` (served by the Lobby DO, no per-room calls) drives the
   Home page's Quick play label.
+
+## The Group server
+
+Cooperative trick-taking, 3-5 players. Durable Objects `GroupRoom` / `GroupLobby` (bindings `GROUP_ROOM` /
+`GROUP_LOBBY`, migration `v4`), code in `apps/worker/src/the-group/`, routes under `/api/the-group/`
+(`quickplay`, `lobby`, `rooms`, `rooms/:code`, `rooms/:code/ws`), and `games["the-group"]` in `/api/stats`.
+Same structure as Bazaar Run (hibernation, one multiplexed alarm, AFK/takeover/reclaim, chat, spectators)
+with these differences:
+
+- **Turn driver.** Phases: `draft` (seat `turn` takes a task), `signal` (vote seat by seat, then a pass step
+  with `turn` = -1 where every seat must pass a card), `play`, `missionEnd`. During the pass step every human
+  who has not passed has its own AFK timer; bots pass one per alarm after a short delay; a seat taken over by
+  a bot passes as well. Communication is accepted from any human while the trick is empty; bots communicate
+  only on their own leading turn (engine decision).
+- **Bots.** One action per alarm, hard bot with `budgetMs: 5` (the engine turns it into a simulated-move cap).
+- **Missions.** After `missionEnd` the server calls `nextMission` after `ADVANCE_MS` (default 10 s; any seated
+  human can send `nextMission` earlier): a win moves to the next campaign mission, a loss retries. It stops
+  auto-advancing once the campaign is complete. There is no rematch.
+- **Host config (private rooms).** `numPlayers` 3-5 and `mode` only in the lobby; `mission` (campaign) and
+  `targetDifficulty` (free) in the lobby or between missions (applied at the next deal); `botLevel` any time.
+  Creation body: `{playerId, isPublic, numPlayers, botLevel?, mode?, mission?, targetDifficulty?}`.
+- **Public quick play.** Settings are fixed and bot levels are random and hidden. Unless the request names
+  mission settings, a new room is campaign starting at a random mission 1-8 (75 %) or free play with target
+  `round(1.5 * players)` (25 %).
+- Actions are validated strictly in `parseAction`; stale `version` is rejected with `stale`.

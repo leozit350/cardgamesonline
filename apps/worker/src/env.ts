@@ -3,6 +3,8 @@ import type { Room } from "./room";
 import type { Frame0Lobby } from "./frame-0/lobby";
 import type { BazaarLobby } from "./bazaar-run/lobby";
 import type { BazaarRoom } from "./bazaar-run/room";
+import type { GroupLobby } from "./the-group/lobby";
+import type { GroupRoom } from "./the-group/room";
 import type { Frame0Room } from "./frame-0/room";
 
 export interface Env {
@@ -12,6 +14,8 @@ export interface Env {
   FRAME0_LOBBY: DurableObjectNamespace<Frame0Lobby>;
   BAZAAR_ROOM: DurableObjectNamespace<BazaarRoom>;
   BAZAAR_LOBBY: DurableObjectNamespace<BazaarLobby>;
+  GROUP_ROOM: DurableObjectNamespace<GroupRoom>;
+  GROUP_LOBBY: DurableObjectNamespace<GroupLobby>;
   ALLOWED_ORIGINS?: string;
   /** Optional test overrides (milliseconds, as strings). */
   TAKEOVER_MS?: string;
