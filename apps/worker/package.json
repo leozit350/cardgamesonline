@@ -8,8 +8,9 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
-    "@cgo/frame-0-engine": "*",
     "@cgo/bazaar-run-engine": "*",
+    "@cgo/frame-0-engine": "*",
+    "@cgo/prediction-engine": "*",
     "@pnp/engine": "*"
   },
   "devDependencies": {

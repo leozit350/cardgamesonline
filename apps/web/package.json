@@ -9,8 +9,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@cgo/frame-0-engine": "*",
     "@cgo/bazaar-run-engine": "*",
+    "@cgo/frame-0-engine": "*",
+    "@cgo/prediction-engine": "*",
     "@pnp/engine": "*",
     "preact": "^11.2.0"
   },
