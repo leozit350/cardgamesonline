@@ -20,7 +20,7 @@ export function HowTo({ onClose }: { onClose?: () => void }) {
       <h3>Three players</h3>
       <p>The 40 cards do not split three ways: one player holds 14 cards, and only 13 tricks are played, so that player keeps one card unplayed at the end. A small "+1 card, unplayed" tag shows who it is.</p>
       <h3>Special missions</h3>
-      <p>Later missions can forbid communication, force some tasks to be done in order (numbered tokens), or let the captain take two tasks. The campaign has {CAMPAIGN_MISSIONS} missions; free play lets you choose how hard the task set is.</p>
+      <p>Later missions can forbid communication, force some tasks to be done in order (numbered tokens), or let the captain take two tasks. The campaign has {CAMPAIGN_MISSIONS} missions; free play lets you choose how hard the task set is. Bots come in four levels; "Inhuman" thinks for about a second per move by simulating whole missions, still without peeking at hidden cards.</p>
       <p class="grp-fine">The Group is an unofficial fan recreation of the rules of the card game The Crew: Mission Deep Sea (Thomas Sing, KOSMOS). Not affiliated with or endorsed by its publisher. All art is original.</p>
       {onClose && <button class="btn" onClick={onClose}>Got it</button>}
     </div>

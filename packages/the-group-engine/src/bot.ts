@@ -16,10 +16,17 @@ import { beats, cardById, legalPlays, suitIndex, trickWinner, trueFacts } from "
 import { conflictFlags, difficultyOf, isCaptainBarred, resolveTasks, targetCards, taskById, type EvalCtx } from "./tasks";
 import { desireIfWins, handFit, liability as liabilityOf, predictTricks } from "./taskAi";
 import type { PlayerCount } from "./playerCounts";
+import { inhumanDraft, inhumanPlay } from "./inhuman";
 
 declare const performance: { now(): number } | undefined;
 
-export type BotLevel = "easy" | "normal" | "hard";
+export type BotLevel = "easy" | "normal" | "hard" | "inhuman";
+
+/**
+ * Thinking time (ms) of the strong bots when a browser computes them (solo games and delegated online bots).
+ * hard = the strength the solo hard bot has always had; inhuman may think up to ~1.2 s per play (the draft uses 1.5x).
+ */
+export const CLIENT_BOT_BUDGET_MS = { hard: 100, inhuman: 1200 } as const;
 
 export interface BotOptions {
   /** Time budget for hard-bot rollouts (ms). Also converted to a simulated-move cap. */
@@ -33,7 +40,7 @@ const NS = SUITS.length + 1; // suit indices 0..3 + trump
 
 // ---- public knowledge ----------------------------------------------------------------------
 
-interface Ctx {
+export interface Ctx {
   n: number;
   captain: number;
   total: number;
@@ -51,6 +58,10 @@ interface Ctx {
   noComm: boolean;
 }
 
+export function suitIndexOf(c: Card): number {
+  return suitIndex(c.suit);
+}
+
 function suitMax(si: number): number {
   return si === SUITS.length ? 4 : 9;
 }
@@ -62,7 +73,7 @@ function noteVoid(ctx: Ctx, plays: readonly Play[]): void {
   for (let i = 1; i < plays.length; i++) if (plays[i].card.suit !== led) ctx.hi[plays[i].seat][li] = 0;
 }
 
-function buildCtx(v: PlayerView): Ctx {
+export function buildCtx(v: PlayerView): Ctx {
   const n = v.numPlayers;
   const ctx: Ctx = {
     n,
@@ -99,7 +110,7 @@ function buildCtx(v: PlayerView): Ctx {
   return ctx;
 }
 
-function cloneCtx(c: Ctx): Ctx {
+export function cloneCtx(c: Ctx): Ctx {
   return {
     ...c,
     tricks: c.tricks.slice(),
@@ -118,12 +129,12 @@ function evalCtxOf(ctx: Ctx, tricks: readonly TrickRecord[]): EvalCtx {
   return { n: ctx.n, captain: ctx.captain, total: ctx.total, tricks };
 }
 
-interface Beliefs {
+export interface Beliefs {
   unseen: Card[];
   P: number[][]; // [k][seat] probability that unseen[k] sits in that seat's hand
 }
 
-function beliefs(ctx: Ctx, me: number, hand: readonly Card[]): Beliefs {
+export function beliefs(ctx: Ctx, me: number, hand: readonly Card[]): Beliefs {
   const mine = new Set<number>();
   for (const c of hand) mine.add(c.id);
   const unseen: Card[] = [];
@@ -225,7 +236,7 @@ function scoreCard(ctx: Ctx, B: Beliefs, me: number, c: Card): number {
   return s + 1.2 * liability(ctx, me, c) * (1 - pWin) - cardCost(c);
 }
 
-function rankCards(ctx: Ctx, me: number, hand: readonly Card[]): { card: Card; score: number }[] {
+export function rankCards(ctx: Ctx, me: number, hand: readonly Card[]): { card: Card; score: number }[] {
   const B = beliefs(ctx, me, hand);
   return legalPlays(hand, ctx.cur)
     .map((card) => ({ card, score: scoreCard(ctx, B, me, card) }))
@@ -234,7 +245,7 @@ function rankCards(ctx: Ctx, me: number, hand: readonly Card[]): { card: Card; s
 
 // ---- simulation (hard rollouts) -------------------------------------------------------------
 
-function simPlay(ctx: Ctx, hands: Card[][], seat: number, card: Card): "going" | "won" | "lost" {
+export function simPlay(ctx: Ctx, hands: Card[][], seat: number, card: Card): "going" | "won" | "lost" {
   const h = hands[seat];
   h.splice(h.findIndex((c) => c.id === card.id), 1);
   ctx.handCounts[seat]--;
@@ -263,7 +274,7 @@ function simPlay(ctx: Ctx, hands: Card[][], seat: number, card: Card): "going" |
   return "going";
 }
 
-function sampleHands(ctx: Ctx, me: number, hand: readonly Card[], rnd: () => number): Card[][] {
+export function sampleHands(ctx: Ctx, me: number, hand: readonly Card[], rnd: () => number): Card[][] {
   const B = beliefs(ctx, me, hand);
   const hands: Card[][] = Array.from({ length: ctx.n }, () => []);
   hands[me] = hand.slice();
@@ -300,11 +311,17 @@ function sampleHands(ctx: Ctx, me: number, hand: readonly Card[], rnd: () => num
   return hands;
 }
 
-function rollout(ctx0: Ctx, hands0: Card[][], me: number, first: Card, budget: { moves: number }): number {
+export function rollout(ctx0: Ctx, hands0: Card[][], me: number, first: Card, budget: { moves: number }): number {
   const ctx = cloneCtx(ctx0);
   const hands = hands0.map((h) => h.slice());
-  let st = simPlay(ctx, hands, me, first);
+  const st = simPlay(ctx, hands, me, first);
   budget.moves--;
+  return finishRollout(ctx, hands, st, budget);
+}
+
+/** Plays a prepared position to the end of the mission with the normal policy; 1 = won, else partial credit. */
+export function finishRollout(ctx: Ctx, hands: Card[][], st0: "going" | "won" | "lost", budget: { moves: number }): number {
+  let st = st0;
   while (st === "going") {
     const seat = (ctx.leader + ctx.cur.length) % ctx.n;
     const ranked = rankCards(ctx, seat, hands[seat]);
@@ -340,7 +357,7 @@ function hardPick(ctx: Ctx, me: number, hand: readonly Card[], ranked: { card: C
 
 // ---- other decisions -------------------------------------------------------------------------
 
-function pendingTargets(ctx: Ctx): { ref: { suit: string; value: number }; owner: number }[] {
+export function pendingTargets(ctx: Ctx): { ref: { suit: string; value: number }; owner: number }[] {
   const out: { ref: { suit: string; value: number }; owner: number }[] = [];
   ctx.tasks.forEach((t) => {
     if (t.status !== "pending" || t.owner === null) return;
@@ -349,7 +366,7 @@ function pendingTargets(ctx: Ctx): { ref: { suit: string; value: number }; owner
   return out;
 }
 
-function chooseCommunication(ctx: Ctx, me: number, hand: readonly Card[]): Action | null {
+export function chooseCommunication(ctx: Ctx, me: number, hand: readonly Card[]): Action | null {
   if (ctx.noComm || ctx.commUsed[me] || ctx.cur.length > 0 || ctx.tricks.length > ctx.total / 2) return null;
   const targets = pendingTargets(ctx);
   let best: { card: Card; fact: Fact; s: number } | null = null;
@@ -432,7 +449,7 @@ function chooseSignalVote(v: PlayerView, me: number, hand: readonly Card[], leve
   return { type: "signalVote", choice: "none" };
 }
 
-function chooseTask(v: PlayerView, me: number, hand: readonly Card[], rnd: () => number, level: BotLevel): Action {
+export function chooseTask(v: PlayerView, me: number, hand: readonly Card[], rnd: () => number, level: BotLevel): Action {
   let best = -1;
   let bestS = -Infinity;
   const n = v.numPlayers as PlayerCount;
@@ -474,6 +491,7 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
   const hand = view.seats[me].hand ?? [];
   if (view.phase === "draft") {
     if (view.turn !== me) throw new Error("not your turn");
+    if (level === "inhuman") return inhumanDraft(view, me, hand, rng, opts);
     return chooseTask(view, me, hand, rng, level);
   }
   if (view.phase === "signal" && view.signal) {
@@ -490,6 +508,7 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
   if (view.phase !== "play") throw new Error("nothing to do");
   if (view.turn !== me) throw new Error("not your turn");
   const ctx = buildCtx(view);
+  if (level === "inhuman") return inhumanPlay(ctx, me, hand, rng, opts);
   if (level !== "easy" || rng() < 0.5) {
     const comm = chooseCommunication(ctx, me, hand);
     if (comm) return comm;

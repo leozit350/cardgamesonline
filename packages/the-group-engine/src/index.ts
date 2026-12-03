@@ -7,6 +7,6 @@ export { newGame, nextMission, apply, isLegal, legalActions, seatsToAct, hasModi
 export { RuleError, buildDeck, cardById, makeCard, sortHand, trickWinner, legalPlays, trueFacts, beats } from "./rules";
 export { TASK_CATALOG, taskById, availableTasks, difficultyOf, buildOffer, evalTask, resolveTasks, referenceSeat, targetCards, isCaptainBarred, conflictFlags, offerIsPlayable, dealIsDead, claimOf, winsOf } from "./tasks";
 export { viewFor } from "./view";
-export { chooseBotAction } from "./bot";
+export { chooseBotAction, CLIENT_BOT_BUDGET_MS } from "./bot";
 export type { BotLevel } from "./bot";
 export { mulberry32 } from "./rng";
