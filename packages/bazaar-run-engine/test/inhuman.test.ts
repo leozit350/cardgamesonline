@@ -1,5 +1,4 @@
-declare const console: { log(...a: unknown[]): void };
-declare const process: { env: Record<string, string | undefined> };
+declare const process: { env: Record<string, string | undefined>; stderr: { write(s: string): void } };
 declare const performance: { now(): number };
 import { describe, expect, it } from "vitest";
 import { apply, chooseBotAction, isLegal, mulberry32, newGame, nextRound, viewFor, type BotLevel } from "../src";
@@ -52,7 +51,7 @@ describe("inhuman bot", () => {
       }
       if (state.players[aSeat].seals > state.players[1 - aSeat].seals) wins++;
     }
-    console.log(`inhuman(${budgetMs}ms) vs hard: ${wins}/${games} = ${(wins / games).toFixed(3)} worst decision ${worst.toFixed(0)} ms`);
+    process.stderr.write(`inhuman(${budgetMs}ms) vs hard: ${wins}/${games} = ${(wins / games).toFixed(3)} worst decision ${worst.toFixed(0)} ms\n`);
     expect(wins / games).toBeGreaterThan(0.5);
   }, 7_200_000);
 });
