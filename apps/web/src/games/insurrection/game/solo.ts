@@ -28,11 +28,11 @@ export class SoloGame extends Emitter implements GameController {
   private lastActorBot = false;
   private lastWasAllow = false;
 
-  constructor(public level: BotLevel, public numPlayers: PlayerCount) {
+  constructor(levels: BotLevel[], public numPlayers: PlayerCount) {
     super();
     const names = BOT_NAMES.slice().sort(() => Math.random() - 0.5);
     this.seats = [{ seat: 0, kind: "human", name: getName(), connected: true }];
-    for (let i = 1; i < numPlayers; i++) this.seats.push({ seat: i, kind: "bot", name: "Bot " + names[i - 1], connected: true, botLevel: level });
+    for (let i = 1; i < numPlayers; i++) this.seats.push({ seat: i, kind: "bot", name: "Bot " + names[i - 1], connected: true, botLevel: levels[i - 1] ?? "normal" });
     this.startGame();
   }
 
@@ -63,9 +63,17 @@ export class SoloGame extends Emitter implements GameController {
     this.schedule();
   }
 
-  get botLevel() { return this.level; }
+  private levelOf(seat: number): BotLevel { return this.seats[seat]?.botLevel ?? "normal"; }
+  get botLevel(): BotLevel | undefined {
+    const ls = this.seats.filter((s) => s.kind === "bot").map((s) => s.botLevel!);
+    return ls.every((l) => l === ls[0]) ? ls[0] : undefined;
+  }
+  get mixedLevels() { return this.botLevel === undefined; }
+  setSeatLevel = (seat: number, l: BotLevel) => {
+    this.seats = this.seats.map((s) => (s.seat === seat && s.kind === "bot" ? { ...s, botLevel: l } : s));
+    this.emit();
+  };
   setLevel = (l: BotLevel) => {
-    this.level = l;
     this.seats = this.seats.map((s) => (s.kind === "bot" ? { ...s, botLevel: l } : s));
     this.emit();
   };
@@ -106,7 +114,7 @@ export class SoloGame extends Emitter implements GameController {
     if (seat < 0) return;
     let delay = botDelayMs(this.lastEvents, this.lastActorBot);
     if (s.phase === "window") delay = this.lastWasAllow ? 350 + Math.random() * 450 : delay + Math.random() * 900;
-    const level = this.seats[seat].botLevel ?? this.level;
+    const level = this.levelOf(seat);
     if (level === "hard" || level === "inhuman") {
       // Strong bots think in a Web Worker, in parallel with the animation delay; the move lands at max(done, delay).
       const job = ++this.botJob;
@@ -131,7 +139,7 @@ export class SoloGame extends Emitter implements GameController {
     if (seat < 0) return;
     const s = this.state;
     let a: Action;
-    try { a = chooseBotAction(viewFor(s, seat), this.seats[seat].botLevel ?? this.level); }
+    try { a = chooseBotAction(viewFor(s, seat), this.levelOf(seat)); }
     catch (e) { console.error("bot failed", e); a = legalActions(s, seat)[0]; }
     this.applyAndPublish(seat, a);
   }

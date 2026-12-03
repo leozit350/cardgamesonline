@@ -2,6 +2,7 @@ import { taskById, type GameEvent, type PlayerView } from "@cgo/the-group-engine
 import { useEffect, useState } from "preact/hooks";
 import type { GameController } from "../game/controller";
 import { Mark, TaskCard } from "./Art";
+import { MissionPicker } from "./MissionPicker";
 import { REASON_TEXT, progressHint } from "./logic";
 
 type NameOf = (seat: number, you?: boolean) => string;
@@ -10,6 +11,7 @@ type End = Extract<GameEvent, { type: "missionEnd" }>;
 export function MissionEnd({ v, ctrl, ev, nameOf, onLeave }: { v: PlayerView; ctrl: GameController; ev: End | null; nameOf: NameOf; onLeave: () => void }) {
   const [now, setNow] = useState(Date.now());
   const [voted, setVoted] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t); }, []);
   const r = v.result ?? ev;
   if (!r) return null;
@@ -44,8 +46,10 @@ export function MissionEnd({ v, ctrl, ev, nameOf, onLeave }: { v: PlayerView; ct
         <div class="btn-row">
           {v.viewer !== null && <button class="btn primary" disabled={voted} data-testid="next-mission" onClick={() => { setVoted(true); ctrl.nextMission(false); }}>{voted && ctrl.kind === "online" ? "Waiting…" : `${ok ? label : "Same tasks"}${left !== null ? ` (${left})` : ""}`}</button>}
           {v.viewer !== null && !ok && <button class="btn" disabled={voted} data-testid="next-new-tasks" onClick={() => { setVoted(true); ctrl.nextMission(true); }}>New tasks</button>}
+          {ctrl.startMission && <button class="btn" data-testid="choose-mission" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>Choose mission…</button>}
           <button class="btn" onClick={onLeave}>Home</button>
         </div>
+        {choosing && ctrl.startMission && <MissionPicker v={v} ctrl={ctrl} abandon={false} onDone={() => setChoosing(false)} />}
         {v.viewer === null && <p class="muted">The next mission starts automatically.</p>}
       </div>
     </div>

@@ -50,6 +50,7 @@ export type ClientMsg =
   | { t: "sit"; seat: number }
   | { t: "stand" }
   | { t: "config"; numPlayers?: PlayerCount; botLevel?: BotLevelName }
+  | { t: "seatLevel"; seat: number; level: BotLevelName } // host, private rooms: set one bot seat's level (lobby or mid-game)
   | { t: "continueWithout"; seat: number }
   | { t: "reclaim" }
   | { t: "stillHere" }

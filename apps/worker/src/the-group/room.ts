@@ -306,6 +306,17 @@ export class GroupRoom extends DurableObject<Env> {
         this.afterSeatChange();
         return;
       }
+      case "seatLevel": {
+        const { seat, level } = msg as { seat: unknown; level: unknown };
+        if (m.hostId !== a.playerId) return this.err(ws, "not_host", "Only the host can do that");
+        if (m.isPublic) return this.err(ws, "not_allowed", "The bot level is fixed in public games");
+        if (!isInt(seat, 0, m.numPlayers - 1)) return this.err(ws, "bad_seat", "Invalid seat");
+        if (level !== "easy" && level !== "normal" && level !== "hard" && level !== "inhuman") return this.err(ws, "bad_config", "level must be easy, normal, hard or inhuman");
+        if (m.seats[seat].kind !== "bot") return this.err(ws, "not_bot", "That seat is not a bot");
+        m.seats[seat].botLevel = level;
+        this.afterSeatChange();
+        return;
+      }
       case "continueWithout": {
         const seat = (msg as any).seat;
         if (!isInt(seat, 0, m.numPlayers - 1)) return this.err(ws, "bad_seat", "Invalid seat");
@@ -377,6 +388,21 @@ export class GroupRoom extends DurableObject<Env> {
       case "nextMission": {
         const s = this.state;
         if (a.seat === null) return this.err(ws, "not_seated", "Spectators cannot do that");
+        const c = msg as any;
+        if (c.mode !== undefined || c.mission !== undefined || c.targetDifficulty !== undefined) {
+          // Host of a private room: deal a chosen mission now, even in the middle of the current one.
+          if (m.hostId !== a.playerId) return this.err(ws, "not_host", "Only the host can choose the mission");
+          if (m.isPublic) return this.err(ws, "not_allowed", "Settings are fixed in public games");
+          if (m.status !== "playing" || !s) return this.err(ws, "bad_phase", "Game not started");
+          if (c.mode !== "campaign" && c.mode !== "free") return this.err(ws, "bad_config", "mode must be campaign or free");
+          if (c.mode === "campaign" && !isInt(c.mission, 1, CAMPAIGN_MISSIONS)) return this.err(ws, "bad_config", `mission must be 1-${CAMPAIGN_MISSIONS}`);
+          if (c.mode === "free" && !isInt(c.targetDifficulty, 1, maxTarget(m.numPlayers))) return this.err(ws, "bad_config", `targetDifficulty must be 1-${maxTarget(m.numPlayers)}`);
+          m.mission = { mode: c.mode, mission: c.mode === "campaign" ? c.mission : m.mission.mission, targetDifficulty: c.mode === "free" ? c.targetDifficulty : m.mission.targetDifficulty };
+          this.pendingBot = null;
+          m.timers = m.timers.filter((t) => t.kind !== "bot" && t.kind !== "advance");
+          this.applyResult(this.startGame());
+          return;
+        }
         if (!s || s.phase !== "missionEnd") return this.err(ws, "bad_phase", "Not between missions");
         this.advance((msg as any).newTasks === true);
         return;
@@ -543,6 +569,7 @@ export class GroupRoom extends DurableObject<Env> {
     const m = this.meta!;
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
     const r = createGame({ numPlayers: m.numPlayers, seed, mode: m.mission.mode, mission: m.mission.mission, targetDifficulty: m.mission.targetDifficulty });
+    if (this.state) r.state.version = this.state.version + 1; // keep versions monotonic so stale bot/client requests never match
     this.state = r.state;
     if (m.isPublic) for (const x of m.seats) if (x.kind === "bot") x.botLevel = this.newBotLevel();
     m.status = "playing";

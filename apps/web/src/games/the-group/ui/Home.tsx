@@ -5,7 +5,8 @@ import { go } from "../../../shared/nav";
 import { getName, setName } from "../../../shared/playerId";
 import { createRoom, getLobbyStats, quickPlay, quickStartNew } from "../api";
 import { loadProgress, resetProgress } from "../game/progress";
-import { roomHash, soloHash } from "../routes";
+import { SoloLevels, loadSoloLevels, saveSoloLevels, seatLevelsQuery, type SeatLevel } from "../../../shared/SeatLevels";
+import { GAME_ID, roomHash, soloHash } from "../routes";
 import { Logo } from "./Art";
 import { HowTo } from "./HowTo";
 
@@ -39,7 +40,7 @@ export function Home() {
   const [rMission, setRMission] = useState(1);
   const [rTarget, setRTarget] = useState(DEFAULT_PLAYERS * 2);
   const [sn, setSn] = useState<PlayerCount>(DEFAULT_PLAYERS);
-  const [sLevel, setSLevel] = useState<BotLevelName>("normal");
+  const [sLevels, setSLevels] = useState<SeatLevel[]>(() => loadSoloLevels(GAME_ID));
   const [sMode, setSMode] = useState<Mode>("campaign");
   const [sMission, setSMission] = useState(1);
   const [sTarget, setSTarget] = useState(DEFAULT_PLAYERS * 2);
@@ -62,7 +63,7 @@ export function Home() {
     catch (e) { setErr(e instanceof Error && e.message !== "Failed to fetch" ? e.message : "Could not reach the game server. Try solo mode, or check your connection."); }
     finally { setBusy(false); }
   };
-  const solo = (mission: number) => { commitName(); go(soloHash({ n: sn, level: sLevel, mode: sMode, mission, target: sTarget })); };
+  const solo = (mission: number) => { commitName(); go(soloHash({ n: sn, levels: seatLevelsQuery(sLevels.slice(0, sn - 1)), mode: sMode, mission, target: sTarget })); };
 
   return (
     <div class="grp grp-page">
@@ -117,7 +118,7 @@ export function Home() {
             <div class="row"><span>Players</span><Seg<PlayerCount> label="Solo players" value={sn} onChange={(x) => { setSn(x); setSTarget((t) => Math.min(t, maxTarget(x))); }} options={COUNTS} /></div>
             <div class="row"><span>Mode</span><Seg<Mode> label="Solo mode" value={sMode} onChange={setSMode} options={MODES} /></div>
             {sMode === "campaign" ? <NumField label="Start at mission" value={sMission} min={1} max={CAMPAIGN_MISSIONS} onChange={setSMission} /> : <NumField label="Difficulty" value={sTarget} min={1} max={maxTarget(sn)} onChange={setSTarget} />}
-            <div class="row"><span>Bot difficulty</span><Seg<BotLevelName> label="Bot level" value={sLevel} onChange={setSLevel} options={LEVELS} /></div>
+            <SoloLevels levels={sLevels.slice(0, sn - 1)} onChange={(l) => { const all = [...sLevels]; l.forEach((x, i) => { all[i] = x; }); setSLevels(all); saveSoloLevels(GAME_ID, all); }} />
             <div class="btn-row">
               <button class="btn" data-testid="solo-start" onClick={() => solo(sMode === "campaign" ? sMission : 1)}>Start solo game</button>
               {sMode === "campaign" && saved > 1 && <button class="btn primary" data-testid="solo-continue" onClick={() => solo(saved)}>Continue mission {saved}</button>}
