@@ -1,5 +1,6 @@
-import { MAX_PLAYERS, MIN_PLAYERS, clampMission, isPlayerCount, type BotLevelName, type Mode, type PlayerCount } from "@cgo/the-group-engine";
+import { MAX_PLAYERS, MIN_PLAYERS, clampMission, isPlayerCount, type Mode, type PlayerCount } from "@cgo/the-group-engine";
 import "./style.css";
+import { parseSeatLevels } from "../../shared/SeatLevels";
 import { Home } from "./ui/Home";
 import { RoomPage } from "./ui/RoomPage";
 import { SoloPage } from "./ui/SoloPage";
@@ -10,12 +11,10 @@ export default function TheGroup({ path, query }: { path: string[]; query: URLSe
   if (path[0] === "solo") {
     const nn = Number(query.get("n"));
     const n: PlayerCount = isPlayerCount(nn) ? nn : Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, 4)) as PlayerCount;
-    const lv = query.get("level");
-    const level: BotLevelName = lv === "easy" || lv === "hard" || lv === "inhuman" ? lv : "normal";
     const mode: Mode = query.get("mode") === "free" ? "free" : "campaign";
     const mission = clampMission(Number(query.get("mission")) || 1);
     const target = Number(query.get("target")) || n * 2;
-    return <SoloPage key={query.toString()} n={n} level={level} mode={mode} mission={mission} target={target} resume={query.get("resume") === "1"} />;
+    return <SoloPage key={query.toString()} n={n} levels={parseSeatLevels(query, n - 1)} mode={mode} mission={mission} target={target} resume={query.get("resume") === "1"} />;
   }
   return <Home />;
 }

@@ -1,3 +1,4 @@
+import { LevelSelect } from "../../../shared/SeatLevels";
 import { ANIM_MS, taskById, trickWinner, type BotLevelName, type Card as CardT, type Fact, type GameEvent, type PlayerView, type Play, type SeatInfo, type TaskStatus } from "@cgo/the-group-engine";
 import { createPortal } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -59,6 +60,7 @@ interface Ctx {
   pulse: Map<number, TaskStatus>;
   board: Play[];
   names: SeatInfo[];
+  onLevel?: (seat: number, l: BotLevelName) => void;
   nameOf: (s: number, you?: boolean) => string;
   drag: DragSt | null;
   sel: number | null;
@@ -532,7 +534,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   }
   const myTurn = canPlay || canDraft || canVote || canPredict;
   const ctx: Ctx = {
-    v, bottom, me, hid, dim, lag, wonLag, held, pulse, board, names, nameOf, drag, sel, selTask, commOn, commCard: sel, canPlay, canPass, passTo, canDraft, canComm, legal, facts,
+    v, bottom, me, hid, dim, lag, wonLag, held, pulse, board, names, onLevel: ctrl.setSeatLevel, nameOf, drag, sel, selTask, commOn, commCard: sel, canPlay, canPass, passTo, canDraft, canComm, legal, facts,
     offerW: fitOffer(Math.max(1, v.tasks.length), box.w - 30, box.h - 40),
     on: { handDown, handClick, taskDown, taskClick, infoTask, commSlot, openHelp: () => setSheet("help") },
   };
@@ -623,11 +625,16 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
           <span class="grp-lg"> · target {v.target}</span>
           {v.phase === "play" || v.phase === "missionEnd" ? <span> · trick {trickNo}/{v.totalTricks}</span> : null}
         </div>
-        {level && <label class="grp-botlevel" title={ctrl.setLevel ? "Bot difficulty (applies to the next bot move)" : "Bot difficulty"}>
+        {(level || ctrl.mixedLevels) && !ctrl.setSeatLevel && <label class="grp-botlevel" title="Bot difficulty">
           <span>Bots</span>
-          {ctrl.setLevel
-            ? <select aria-label="Bot difficulty" value={level} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevelName)}>{(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
-            : <b aria-label="Bot difficulty">{LEVEL_LABEL[level]}</b>}
+          <b aria-label="Bot difficulty">{level ? LEVEL_LABEL[level] : "Mixed"}</b>
+        </label>}
+        {ctrl.setSeatLevel && ctrl.setLevel && <label class="grp-botlevel" title="Set every bot's difficulty (or use the selector on each bot)">
+          <span>Bots</span>
+          <select aria-label="All bots difficulty" value={level ?? "mixed"} onChange={(e) => { const v = (e.target as HTMLSelectElement).value; if (v !== "mixed") ctrl.setLevel!(v as BotLevelName); }}>
+            {!level && <option value="mixed" disabled>Mixed</option>}
+            {(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}
+          </select>
         </label>}
       </header>
 
@@ -816,7 +823,8 @@ function Panel({ c, seat, pos }: { c: Ctx; seat: number; pos: "me" | "opp" }) {
         <span class="grp-dot" aria-hidden="true" />
         <b class="grp-name">{c.nameOf(seat, false)}{mine ? " (you)" : ""}</b>
         {leaderBadge && <span class="grp-leader" title="Leader (holds summit 4)" aria-label="Leader"><FlagIcon /></span>}
-        {isBot && <span class="grp-badge">bot{info?.botLevel ? <span class="grp-lv"> · {cap(info.botLevel)}</span> : null}</span>}
+        {isBot && c.onLevel && info?.botLevel && <LevelSelect value={info.botLevel} label={`${c.nameOf(seat, false)} difficulty`} onChange={(l) => c.onLevel!(seat, l)} />}
+        {isBot && !(c.onLevel && info?.botLevel) && <span class="grp-badge">bot{info?.botLevel ? <span class="grp-lv"> · {cap(info.botLevel)}</span> : null}</span>}
         {away && <span class="grp-badge wait">{info?.status === "disconnected" || info?.connected === false ? "offline" : "away"}</span>}
         {v.phase === "signal" && v.signal?.step === "pass" && sv.picked && <span class="grp-badge ok">chose</span>}
         {v.phase === "signal" && v.signal?.step === "vote" && v.signal.votes[seat] !== null && <span class={`grp-badge ${v.signal.votes[seat] === "none" ? "wait" : "ok"}`}>{v.signal.votes[seat] === "none" ? "no" : "yes"}</span>}

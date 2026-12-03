@@ -13,6 +13,10 @@ export interface GameController {
   /** Bot difficulty in use; setLevel is present only when this player may change it now. */
   readonly botLevel?: BotLevelName;
   setLevel?: (l: BotLevelName) => void;
+  /** True when the bots do not all share one level (botLevel is then undefined). */
+  readonly mixedLevels?: boolean;
+  /** Change one bot seat's level; present only when this player may do that now. */
+  setSeatLevel?: (seat: number, l: BotLevelName) => void;
   lastError: string | null;
   connected: boolean;
   /** Returns false if the action could not be sent. */

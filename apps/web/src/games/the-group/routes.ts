@@ -2,6 +2,6 @@
 export const GAME_ID = "the-group";
 export const HOME = `#/${GAME_ID}`;
 export const roomHash = (code: string) => `#/${GAME_ID}/room/${code}`;
-export interface SoloParams { n: number; level: string; mode: string; mission: number; target: number }
+export interface SoloParams { n: number; levels: string; mode: string; mission: number; target: number }
 export const soloHash = (p: SoloParams) =>
-  `#/${GAME_ID}/solo?n=${p.n}&level=${p.level}&mode=${p.mode}&mission=${p.mission}&target=${p.target}`;
+  `#/${GAME_ID}/solo?n=${p.n}&${p.levels}&mode=${p.mode}&mission=${p.mission}&target=${p.target}`;

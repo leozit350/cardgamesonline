@@ -10,7 +10,7 @@ import { makeBotRunner } from "./botClient";
 const BOT_NAMES = ["Amara", "Bruno", "Cleo", "Dara", "Emil", "Farah", "Goran", "Hana", "Iris", "Jonas"];
 export const NEXT_MS = 12000;
 
-export interface SoloOpts { n: PlayerCount; level: BotLevelName; mode: Mode; mission: number; target: number }
+export interface SoloOpts { n: PlayerCount; levels: BotLevelName[]; mode: Mode; mission: number; target: number }
 
 export class SoloGame extends Emitter implements GameController {
   readonly kind = "solo" as const;
@@ -29,12 +29,12 @@ export class SoloGame extends Emitter implements GameController {
   private endTimer: ReturnType<typeof setTimeout> | null = null;
   private runner = makeBotRunner();
 
-  constructor(public opts: SoloOpts, public level: BotLevelName = opts.level) {
+  constructor(public opts: SoloOpts) {
     super();
     const pool = BOT_NAMES.slice().sort(() => Math.random() - 0.5);
     this.seats = Array.from({ length: opts.n }, (_, i) => (i === 0
       ? { seat: 0, kind: "human" as const, name: getName(), connected: true }
-      : { seat: i, kind: "bot" as const, name: pool[i - 1], connected: true, botLevel: level }));
+      : { seat: i, kind: "bot" as const, name: pool[i - 1], connected: true, botLevel: opts.levels[i - 1] ?? "normal" }));
     const r = newGame({ numPlayers: opts.n, seed: (Math.random() * 2 ** 32) >>> 0, mode: opts.mode, mission: opts.mission, targetDifficulty: opts.target });
     this.state = r.state;
     this.publish(r.events);
@@ -53,9 +53,17 @@ export class SoloGame extends Emitter implements GameController {
     this.schedule();
   }
 
-  get botLevel() { return this.level; }
+  private levelOf(seat: number): BotLevelName { return this.seats[seat]?.botLevel ?? "normal"; }
+  get botLevel(): BotLevelName | undefined {
+    const ls = this.seats.filter((s) => s.kind === "bot").map((s) => s.botLevel!);
+    return ls.every((l) => l === ls[0]) ? ls[0] : undefined;
+  }
+  get mixedLevels() { return this.botLevel === undefined; }
+  setSeatLevel = (seat: number, l: BotLevelName) => {
+    this.seats = this.seats.map((s) => (s.seat === seat && s.kind === "bot" ? { ...s, botLevel: l } : s));
+    this.emit();
+  };
   setLevel = (l: BotLevelName) => {
-    this.level = l;
     this.seats = this.seats.map((s) => (s.kind === "bot" ? { ...s, botLevel: l } : s));
     this.emit();
   };
@@ -84,7 +92,7 @@ export class SoloGame extends Emitter implements GameController {
     const seat = this.nextBot();
     if (seat < 0) return;
     const delay = (s.phase === "signal" && s.signal?.step === "pass") || s.phase === "predict" ? 350 : botDelayMs(this.lastEvents, this.lastActorBot);
-    const level = this.level;
+    const level = this.levelOf(seat);
     if (level === "hard" || level === "inhuman") {
       // think in a worker while the animation plays; act when both are done
       const version = s.version;
@@ -101,7 +109,7 @@ export class SoloGame extends Emitter implements GameController {
   private botAct(seat: number, version: number, chosen: Action | null) {
     if (this.disposed || this.state.version !== version || this.nextBot() !== seat) return;
     try {
-      this.apply(seat, chosen ?? chooseBotAction(viewFor(this.state, seat), this.level === "easy" ? "easy" : "normal"));
+      this.apply(seat, chosen ?? chooseBotAction(viewFor(this.state, seat), this.levelOf(seat) === "easy" ? "easy" : "normal"));
     } catch (e) {
       console.error("bot failed", e);
       try { this.apply(seat, chooseBotAction(viewFor(this.state, seat), "normal")); } catch { /* ignore */ }
