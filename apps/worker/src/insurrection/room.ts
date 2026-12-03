@@ -268,6 +268,18 @@ export class InsurrectionRoom extends DurableObject<Env> {
         this.afterSeatChange();
         return;
       }
+      case "seatLevel": {
+        const { seat, level } = msg as { seat: unknown; level: unknown };
+        if (m.hostId !== a.playerId) return this.err(ws, "not_host", "Only the host can do that");
+        if (m.isPublic) return this.err(ws, "not_allowed", "The bot level is fixed in public games");
+        if (m.status === "finished") return this.err(ws, "bad_phase", "Game is over");
+        if (!isInt(seat, 0, m.numPlayers - 1)) return this.err(ws, "bad_seat", "Invalid seat");
+        if (level !== "easy" && level !== "normal" && level !== "hard" && level !== "inhuman") return this.err(ws, "bad_config", "level must be easy, normal, hard or inhuman");
+        if (m.seats[seat].kind !== "bot") return this.err(ws, "not_bot", "That seat is not a bot");
+        m.seats[seat].botLevel = level;
+        this.afterSeatChange();
+        return;
+      }
       case "continueWithout": {
         const seat = (msg as any).seat;
         if (!isInt(seat, 0, m.numPlayers - 1)) return this.err(ws, "bad_seat", "Invalid seat");

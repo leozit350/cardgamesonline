@@ -42,6 +42,7 @@ export type ClientMsg =
   | { t: "sit"; seat: number } // lobby only: take an empty/bot seat
   | { t: "stand" } // give seat back to a bot
   | { t: "config"; numPlayers?: PlayerCount; botLevel?: BotLevelName } // host; numPlayers lobby only, botLevel also mid-game in private rooms (at least one field)
+  | { t: "seatLevel"; seat: number; level: BotLevelName } // host, private rooms: set one bot seat's level (lobby or mid-game)
   | { t: "continueWithout"; seat: number } // private rooms: a seated human hands an absent player's seat to a bot
   | { t: "reclaim" } // take back the seat a bot took over (AFK or disconnect)
   | { t: "stillHere" } // on the clock: resets the AFK takeover timer

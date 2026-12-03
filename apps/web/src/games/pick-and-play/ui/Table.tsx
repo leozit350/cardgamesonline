@@ -362,7 +362,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
           <b aria-label="Bot difficulty">{ctrl.botLevel ? LEVEL_LABEL[ctrl.botLevel] : "Mixed"}</b>
         </label>}
         {ctrl.setSeatLevel && ctrl.setLevel && <label class="bot-level" title="Set every bot's difficulty (or use the selector on each bot)">
-          <span>All bots</span>
+          <span>Bots</span>
           <select aria-label="All bots difficulty" value={ctrl.botLevel ?? "mixed"} onChange={(e) => { const v = (e.target as HTMLSelectElement).value; if (v !== "mixed") ctrl.setLevel!(v as BotLevel); }}>
             {!ctrl.botLevel && <option value="mixed" disabled>Mixed</option>}
             {(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}

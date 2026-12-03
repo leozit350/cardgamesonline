@@ -1,3 +1,4 @@
+import { LevelSelect } from "../../../shared/SeatLevels";
 import {
   ANIM_MS, FRAME_0_SCORE, RACK_SIZE, PREFIX_POINTS, canDrawDeck, deckSizeFor, prefixLength, runBonus,
   type BotLevel, type GameEvent, type PlayerView, type SeatView,
@@ -524,17 +525,22 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
           <button class="btn ghost small" onClick={onLeave} aria-label="Leave game">Leave</button>
           <Logo height={24} />
           <div class="f0-round" aria-live="polite" data-testid="round-info">Round {v.round + 1}<span class="f0-lg"> · first to {v.targetScore}</span></div>
-          {ctrl.botLevel && <label class="f0-botlevel" title={ctrl.setLevel ? "Bot difficulty (applies to every bot's next move)" : "Bot difficulty"}>
+          {(ctrl.botLevel || ctrl.mixedLevels) && !ctrl.setSeatLevel && <label class="f0-botlevel" title="Bot difficulty">
             <span>Bots</span>
-            {ctrl.setLevel
-              ? <select aria-label="Bot difficulty" value={ctrl.botLevel} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
-              : <b aria-label="Bot difficulty">{LEVEL_LABEL[ctrl.botLevel]}</b>}
+            <b aria-label="Bot difficulty">{ctrl.botLevel ? LEVEL_LABEL[ctrl.botLevel] : "Mixed"}</b>
+          </label>}
+          {ctrl.setSeatLevel && ctrl.setLevel && <label class="f0-botlevel" title="Set every bot's difficulty (or use the selector on each bot)">
+            <span>Bots</span>
+            <select aria-label="All bots difficulty" value={ctrl.botLevel ?? "mixed"} onChange={(e) => { const v = (e.target as HTMLSelectElement).value; if (v !== "mixed") ctrl.setLevel!(v as BotLevel); }}>
+              {!ctrl.botLevel && <option value="mixed" disabled>Mixed</option>}
+              {(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}
+            </select>
           </label>}
         </header>
 
         <div class="f0-wall">
           <div class="f0-opps">
-            {order.map((s) => <Opponent key={s} v={v} seat={s} info={names[s]} hid={hid} gap={gap} hl={hl} nameOf={nameOf} extra={rackNodes(s)} />)}
+            {order.map((s) => <Opponent key={s} v={v} seat={s} info={names[s]} hid={hid} gap={gap} hl={hl} nameOf={nameOf} extra={rackNodes(s)} onLevel={ctrl.setSeatLevel} />)}
           </div>
 
           <div class="f0-play">
@@ -609,7 +615,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   );
 }
 
-function Opponent({ v, seat, info, hid, gap, hl, nameOf, extra }: { v: PlayerView; seat: number; info?: { kind: string; connected: boolean; botLevel?: BotLevel; status?: string }; hid: Set<string>; gap: Set<string>; hl: Set<string>; nameOf: (s: number, y?: boolean) => string; extra: ComponentChildren }) {
+function Opponent({ v, seat, info, hid, gap, hl, nameOf, extra, onLevel }: { v: PlayerView; seat: number; info?: { kind: string; connected: boolean; botLevel?: BotLevel; status?: string }; hid: Set<string>; gap: Set<string>; hl: Set<string>; nameOf: (s: number, y?: boolean) => string; extra: ComponentChildren; onLevel?: (seat: number, l: BotLevel) => void }) {
   const sv = v.seats[seat];
   const turn = v.phase === "play" && v.turn === seat;
   const isBot = info?.kind === "bot";
@@ -623,7 +629,8 @@ function Opponent({ v, seat, info, hid, gap, hl, nameOf, extra }: { v: PlayerVie
         <span class="f0-opp-name"><span class="f0-turn-dot" aria-hidden="true" />{nameOf(seat, false)}</span>
         <span class="f0-opp-sub">
           <b>{sv.total}</b> pts{revealed && last !== undefined ? <span class="f0-gain"> (+{last})</span> : null}
-          {isBot && <span class="f0-badge">bot{info?.botLevel ? <span class="f0-lv"> · {LEVEL_LABEL[info.botLevel]}</span> : null}</span>}
+          {isBot && onLevel && info?.botLevel && <LevelSelect value={info.botLevel} label={`${nameOf(seat, false)} difficulty`} onChange={(l) => onLevel(seat, l)} />}
+          {isBot && !(onLevel && info?.botLevel) && <span class="f0-badge">bot{info?.botLevel ? <span class="f0-lv"> · {LEVEL_LABEL[info.botLevel]}</span> : null}</span>}
           {away && <span class="f0-badge wait">{info?.status === "disconnected" || info?.connected === false ? "offline" : "away"}</span>}
         </span>
       </div>
