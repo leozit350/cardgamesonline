@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { SUPPORTED_PLAYER_COUNTS, botDelayMs, isPlayerCount, applyAction, chooseBotAction, createGame, legalActions, startNextRound, viewFor } from "@pnp/engine";
+import { SUPPORTED_PLAYER_COUNTS, botDelayMs, isPlayerCount, applyAction, chooseBotAction, CLIENT_BOT_BUDGET_MS, createGame, legalActions, startNextRound, viewFor } from "@pnp/engine";
 import type { BotLevel, PlayerCount, Action, ApplyResult, ClientMsg, GameEvent, GameState, RoomInfo, SeatInfo, ServerMsg } from "@pnp/engine";
 import type { Env } from "./env";
 import type { LobbySummary } from "./lobby";
@@ -9,7 +9,7 @@ const DEFAULT_TAKEOVER_MS = 45_000;
 const DEFAULT_ADVANCE_MS = 8_000;
 const DEFAULT_AFK_MS = 60_000;
 const DEFAULT_AFK_FLIP_MS = 30_000;
-const SERVER_BOT_BUDGET_MS = 5; // free plan: ~10 ms CPU per invocation, so hard gets a small budget
+const BOT_FALLBACK_SLACK_MS = 4000; // extra wait for a delegated bot move before the server plays a cheap one itself
 const DEFAULT_AUTOSTART_MS = 20_000;
 const IDLE_MS = 10 * 60_000;
 const RESERVE_MS = 30_000;
@@ -21,7 +21,7 @@ interface SeatRec {
   name: string;
   /** Human's id. Kept while a bot holds the seat after a disconnect takeover, so they can reclaim it. */
   playerId: string | null;
-  botLevel: "easy" | "normal" | "hard";
+  botLevel: BotLevel;
   /** Private rooms: this human passed the away timeout (AFK or disconnected); others may continue without them. */
   away?: boolean;
 }
@@ -42,7 +42,10 @@ interface Meta {
   timers: Timer[];
   nextVotes: number[];
 }
-interface Att { hello: boolean; playerId: string; name: string; seat: number | null }
+interface Att { hello: boolean; playerId: string; name: string; seat: number | null; canBot?: boolean }
+
+/** Levels the server never computes itself: a connected browser does it (see botTurn / botAction). */
+const isDelegated = (l: BotLevel): boolean => l === "hard" || l === "inhuman";
 
 export interface InitOpts {
   code: string;
@@ -82,6 +85,8 @@ export class Room extends DurableObject<Env> {
   /** What the clients are animating now; sets how long bots wait (not persisted: falls back to a default beat). */
   private lastEvents: GameEvent[] | null = null;
   private lastActorWasBot = false;
+  private lastDriver: string | null = null;
+  private pendingBot: { seat: number; v: number; pid: string } | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -247,12 +252,14 @@ export class Room extends DurableObject<Env> {
         }
         if (n === undefined && lv === undefined) return this.err(ws, "bad_config", "Nothing to change");
         if (n !== undefined && !isPlayerCount(n)) return this.err(ws, "bad_config", `numPlayers must be one of ${SUPPORTED_PLAYER_COUNTS.join(", ")}`);
-        if (lv !== undefined && lv !== "easy" && lv !== "normal" && lv !== "hard") return this.err(ws, "bad_config", "botLevel must be easy, normal or hard");
+        if (lv !== undefined && lv !== "easy" && lv !== "normal" && lv !== "hard" && lv !== "inhuman") return this.err(ws, "bad_config", "botLevel must be easy, normal, hard or inhuman");
         if (n !== undefined && !this.resize(n)) return this.err(ws, "too_many_players", "Too many players seated for that size");
         if (lv !== undefined) { m.botLevel = lv; for (const x of m.seats) if (x.kind === "bot") x.botLevel = lv; }
         this.afterSeatChange();
         return;
       }
+      case "botAction":
+        return this.handleBotAction(ws, a, msg as any);
       case "continueWithout": {
         const seat = (msg as any).seat;
         if (!isInt(seat, 0, m.numPlayers - 1)) return this.err(ws, "bad_seat", "Invalid seat");
@@ -383,7 +390,7 @@ export class Room extends DurableObject<Env> {
     }
     m.reservations = m.reservations.filter((r) => r.playerId !== pid);
     if (seat !== null) this.seatHuman(seat, pid, name);
-    const att: Att = { hello: true, playerId: pid, name, seat };
+    const att: Att = { hello: true, playerId: pid, name, seat, ...(msg.canBot === true ? { canBot: true } : {}) };
     ws.serializeAttachment(att);
     if (m.hostId === null && seat !== null) m.hostId = pid;
 
@@ -540,14 +547,49 @@ export class Room extends DurableObject<Env> {
     return -1;
   }
 
+  /** Pick a connected, seated, present human whose browser can compute bot moves; prefer the previous driver. */
+  private pickDriver(): { ws: WebSocket; playerId: string } | null {
+    const m = this.meta!;
+    const cands: { ws: WebSocket; a: Att }[] = [];
+    for (const w of this.openSockets()) {
+      const a = this.att(w);
+      if (!a.hello || !a.canBot || a.seat === null) continue;
+      const seat = m.seats[a.seat];
+      if (!seat || seat.kind !== "human" || seat.playerId !== a.playerId || seat.away) continue;
+      cands.push({ ws: w, a });
+    }
+    if (cands.length === 0) return null;
+    const prev = cands.find((c) => c.a.playerId === this.lastDriver);
+    const pick = prev ?? cands.sort((x, y) => x.a.seat! - y.a.seat!)[0];
+    this.lastDriver = pick.a.playerId;
+    return { ws: pick.ws, playerId: pick.a.playerId };
+  }
+
+  private handleBotAction(ws: WebSocket, a: Att, msg: { seat: number; action: unknown; version: number }) {
+    const pb = this.pendingBot, s = this.state, m = this.meta!;
+    try {
+      if (!pb || !s || pb.pid !== a.playerId || pb.seat !== msg.seat || msg.version !== s.version || pb.v !== s.version) return;
+      if (m.seats[msg.seat]?.kind !== "bot" || this.botSeatToAct() !== msg.seat) return;
+      const action = parseAction(msg.action);
+      if (!action) return;
+      const res = applyAction(s, msg.seat, action);
+      this.pendingBot = null;
+      this.lastActorWasBot = true;
+      this.applyResult(res);
+    } catch (e) {
+      console.log("ignored botAction", String(e));
+    }
+  }
+
   private botStep() {
     const seat = this.botSeatToAct();
     const s = this.state;
     if (seat < 0 || !s) return;
     const level = this.meta!.seats[seat].botLevel;
+    const serverLevel = level === "easy" ? "easy" : "normal";
     let res: ApplyResult | null = null;
     try {
-      res = applyAction(s, seat, chooseBotAction(viewFor(s, seat), level, Math.random, level === "hard" ? { budgetMs: SERVER_BOT_BUDGET_MS } : undefined));
+      res = applyAction(s, seat, chooseBotAction(viewFor(s, seat), serverLevel, Math.random));
     } catch (e) {
       console.error("bot action failed, falling back", e);
       try { res = applyAction(s, seat, legalActions(s, seat)[0]); } catch (e2) { console.error("bot fallback failed", e2); }
@@ -589,7 +631,14 @@ export class Room extends DurableObject<Env> {
         if (keepBot) this.addTimer(keepBot);
         else {
           const delay = s!.phase === "flip" ? 250 + Math.random() * 150 : botDelayMs(this.lastEvents, this.lastActorWasBot);
-          this.addTimer({ kind: "bot", at: now + delay, v: s!.version });
+          const seat = this.botSeatToAct();
+          const level = m.seats[seat].botLevel;
+          const driver = isDelegated(level) ? this.pickDriver() : null;
+          if (driver) {
+            this.pendingBot = { seat, v: s!.version, pid: driver.playerId };
+            this.send(driver.ws, { t: "botTurn", seat, level, view: viewFor(s!, seat), delayMs: Math.round(delay) });
+            this.addTimer({ kind: "bot", at: now + delay + CLIENT_BOT_BUDGET_MS[level as "hard" | "inhuman"] + BOT_FALLBACK_SLACK_MS, v: s!.version });
+          } else this.addTimer({ kind: "bot", at: now + delay, v: s!.version });
         }
       }
     } else if (!m.timers.some((t) => t.kind === "idle")) {

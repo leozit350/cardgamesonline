@@ -57,6 +57,7 @@ function dealRound(prev: GameState | null, config: GameConfig, round: number): A
     rngState: rng.state,
     roundEnder: null,
     version: prev ? prev.version + 1 : 0,
+    capturedIds: [],
   };
   return {
     state,
@@ -168,6 +169,7 @@ function doShow(s: GameState, seat: number, start: number, end: number, events: 
   const captured = cur ? cur.length : 0;
   const previousOwner = s.active ? s.active.owner : null;
   p.captured += captured;
+  if (cur) s.capturedIds = (s.capturedIds ?? []).concat(cur.map((c) => c.card.id));
   p.hand.splice(start, end - start + 1);
   p.handPublic.splice(start, end - start + 1);
   s.active = { owner: seat, cards: cards.map((c) => ({ ...c, card: { ...c.card } })), kind };

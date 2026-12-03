@@ -3,9 +3,14 @@ import { topValue } from "./types";
 import { deckFor } from "./deck";
 import { applyAction } from "./game";
 import { viewFor } from "./view";
+import { chooseInhuman } from "./inhuman";
 import { classifyShow, canScoutFrom, handAfterScout, legalShowRanges, showAfterScout } from "./rules";
 
-export type BotLevel = "easy" | "normal" | "hard";
+export type BotLevel = "easy" | "normal" | "hard" | "inhuman";
+export type BotLevelName = BotLevel;
+
+/** Per-decision time budgets (ms) used when a connected browser runs the strong bots (online delegation and solo). */
+export const CLIENT_BOT_BUDGET_MS = { hard: 60, inhuman: 1500 } as const;
 
 // ------------------------------------------------------------ hand evaluation
 
@@ -18,7 +23,19 @@ function groupCost(g: HeldCard[]): number {
 }
 
 /** Cheapest partition of the hand into contiguous valid shows (fewer/bigger/stronger groups = cheaper). */
+const partCache = new Map<string, number>();
 export function partitionCost(hand: HeldCard[]): number {
+  let key = "";
+  for (const h of hand) key += String.fromCharCode((h.card.id << 1) + (h.flipped ? 1 : 0));
+  const hit = partCache.get(key);
+  if (hit !== undefined) return hit;
+  if (partCache.size > 60000) partCache.clear();
+  const v = partitionCostRaw(hand);
+  partCache.set(key, v);
+  return v;
+}
+
+function partitionCostRaw(hand: HeldCard[]): number {
   const n = hand.length;
   const best = new Array<number>(n + 1).fill(Infinity);
   best[0] = 0;
@@ -105,11 +122,12 @@ function capsBeat(caps: SampleCaps, len: number, kind: ShowKind, minTop: number)
 }
 
 /** Sample full-table worlds (hands per seat, own seat real) consistent with public information. */
-function sampleWorlds(view: PlayerView, seat: number, hand: HeldCard[], active: ActiveShow | null, rng: () => number, count: number): HeldCard[][][] {
+function sampleWorlds(view: PlayerView, seat: number, hand: HeldCard[], active: ActiveShow | null, rng: () => number, count: number, exact = false): HeldCard[][][] {
   const n = view.numPlayers;
   const used = new Set<number>(hand.map((h) => h.card.id));
   if (active) for (const h of active.cards) used.add(h.card.id);
   for (const s of view.seats) if (s.seat !== seat && s.opponentSlots) for (const sl of s.opponentSlots) if (sl.known) used.add(sl.known.card.id);
+  if (exact && view.capturedIds) for (const id of view.capturedIds) used.add(id);
   const pool: Card[] = deckFor(n).filter((c) => !used.has(c.id));
   const worlds: HeldCard[][][] = [];
   for (let t = 0; t < count; t++) {
@@ -188,7 +206,7 @@ function showValue(ctx: Ctx, hand: HeldCard[], start: number, end: number, captu
   return u;
 }
 
-function buildOptions(ctx: Ctx, scoutShowAvailable: boolean): Opt[] {
+function buildOptions(ctx: Ctx, scoutShowAvailable: boolean, fast = false): Opt[] {
   const { hand, active, seat } = ctx;
   const out: Opt[] = [];
   const cur = active && active.cards.length > 0 ? active.cards : null;
@@ -197,6 +215,13 @@ function buildOptions(ctx: Ctx, scoutShowAvailable: boolean): Opt[] {
     out.push({ action: { type: "show", start, end }, score: sv });
   }
   if (active && canScoutFrom(active, seat) && (!ctx.limited || ctx.view.seats[seat].scoutChips > 0)) {
+    // fast (rollout) mode: only look for a Scout & Show after scouts that are themselves close to the best
+    let fastGate = -Infinity;
+    if (fast && scoutShowAvailable) {
+      const base = evalHand(ctx, hand);
+      fastGate = -0.8 - 1.2;
+      void base;
+    }
     const nextSeat = (seat + 1) % ctx.n;
     for (const fromEnd of ["left", "right"] as const) {
       const remaining = showAfterScout(active, fromEnd);
@@ -207,7 +232,7 @@ function buildOptions(ctx: Ctx, scoutShowAvailable: boolean): Opt[] {
           const nh = handAfterScout(hand, active, fromEnd, flip, insertAt);
           const scoutScore = (ctx.limited ? -1.1 : -0.8) + evalHand(ctx, nh, ends) - evalHand(ctx, hand, ends);
           out.push({ action: { type: "scout", fromEnd, flip, insertAt }, score: scoutScore });
-          if (scoutShowAvailable) {
+          if (scoutShowAvailable && (!fast || scoutScore > fastGate)) {
             for (const [start, end] of legalShowRanges(nh, rem)) {
               if (insertAt < start || insertAt > end) continue; // prune: the scouted card should be part of the show
               const sctx: Ctx = { ...ctx, hand: nh };
@@ -269,6 +294,7 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
   const hand = me.hand;
   if (!hand) throw new Error("bot needs its own hand");
   const n = view.numPlayers;
+  if (level === "inhuman") return chooseInhuman(view, rng, budget ?? CLIENT_BOT_BUDGET_MS.inhuman, t0);
 
   if (view.phase === "flip") {
     if (me.flipDecided) throw new Error("already decided");
@@ -351,29 +377,7 @@ function lookaheadScores(
       if (nowMs() > limit.deadline || (done >= 1 && simCalls > limit.simCap)) break;
     } else if (done >= 2 && simCalls > TUNE.budget) break; // deterministic work cap keeps decisions fast
     done++;
-    const state: GameState = {
-      config: { numPlayers: n as GameState["config"]["numPlayers"], seed: 0 },
-      round: view.round,
-      totalRounds: view.totalRounds,
-      phase: "play",
-      startSeat: view.startSeat,
-      turn: seat,
-      active: view.active,
-      players: view.seats.map((s, i) => ({
-        hand: hands[i],
-        handPublic: s.seat === seat ? hands[i].map(() => false) : s.opponentSlots!.map((sl) => sl.known !== null),
-        captured: s.captured,
-        scoutTokens: s.scoutTokens,
-        scoutShowAvailable: s.scoutShowAvailable,
-        scoutShowUses: s.scoutShowUses,
-        scoutChips: s.scoutChips,
-        flipDecided: true,
-        roundScores: s.roundScores,
-      })),
-      rngState: 0,
-      roundEnder: null,
-      version: view.version,
-    };
+    const state = stateFromWorld(view, seat, hands);
     actions.forEach((a, k) => {
       let st: GameState;
       try {
@@ -404,4 +408,70 @@ function lookaheadScores(
   const mine = view.seats[seat];
   const base = mine.captured + mine.scoutTokens + evalHand(ctx, ctx.hand);
   return totalsSum.map((v) => v / w - base);
+}
+
+/** Full game state for a sampled world (hands per seat; seat's own hand is real). Play phase, `seat` to move. */
+export function stateFromWorld(view: PlayerView, seat: number, hands: HeldCard[][]): GameState {
+  const n = view.numPlayers;
+  return {
+    config: { numPlayers: n as GameState["config"]["numPlayers"], seed: 0 },
+    round: view.round,
+    totalRounds: view.totalRounds,
+    phase: "play",
+    startSeat: view.startSeat,
+    turn: seat,
+    active: view.active,
+    players: view.seats.map((s, i) => ({
+      hand: hands[i],
+      handPublic: s.seat === seat ? hands[i].map(() => false) : s.opponentSlots!.map((sl) => sl.known !== null),
+      captured: s.captured,
+      scoutTokens: s.scoutTokens,
+      scoutShowAvailable: s.scoutShowAvailable,
+      scoutShowUses: s.scoutShowUses,
+      scoutChips: s.scoutChips,
+      flipDecided: true,
+      roundScores: s.roundScores,
+    })),
+    rngState: 0,
+    roundEnder: null,
+    version: view.version,
+    capturedIds: view.capturedIds,
+  };
+}
+
+/** Candidate actions for the viewer ranked by the heuristic (normal-level beat model), best first. */
+export function rankedActions(view: PlayerView): { action: Action; score: number }[] {
+  const seat = view.viewer!;
+  const me = view.seats[seat];
+  const ctx = mkCtx(view, seat, me.hand!, heuristicPBeat(view.numPlayers));
+  return buildOptions(ctx, me.scoutShowAvailable).sort((a, b) => b.score - a.score);
+}
+
+/** Sample worlds consistent with the view (see sampleWorlds). */
+export function sampleWorldsFor(view: PlayerView, rng: () => number, count: number): HeldCard[][][] {
+  const seat = view.viewer!;
+  return sampleWorlds(view, seat, view.seats[seat].hand!, view.active, rng, count, true);
+}
+
+/** Sample opponent hands for a flip-phase view (nothing public yet except own hand). */
+export function sampleFlipWorlds(view: PlayerView, rng: () => number, count: number): HeldCard[][][] {
+  const seat = view.viewer!;
+  return sampleWorlds(view, seat, view.seats[seat].hand!, null, rng, count, true);
+}
+
+/** Cheaper "normal" policy for search rollouts (same decisions in nearly all positions, far less work). */
+export function rolloutAction(view: PlayerView, rng: () => number): Action {
+  const seat = view.viewer!;
+  const me = view.seats[seat];
+  const hand = me.hand!;
+  if (view.phase === "flip") {
+    const flipped = hand.slice().reverse().map((h) => ({ card: h.card, flipped: !h.flipped }));
+    const base = mkCtx(view, seat, hand, () => 0);
+    const a = evalHand(base, hand), b = evalHand(base, flipped);
+    return { type: "flipHand", flip: a === b ? rng() < 0.5 : b > a };
+  }
+  const ctx = mkCtx(view, seat, hand, heuristicPBeat(view.numPlayers));
+  const opts = buildOptions(ctx, me.scoutShowAvailable, true);
+  if (opts.length === 0) throw new Error("no legal action");
+  return opts[pickIndex(opts.map((o) => o.score), "normal", rng)].action;
 }

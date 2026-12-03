@@ -68,6 +68,8 @@ export interface GameState {
   roundEnder: number | null;
   /** Monotonic counter, incremented on every successful action. */
   version: number;
+  /** Ids of cards captured this round (they were shown in public, then left the game). Absent in games saved before this field existed. */
+  capturedIds?: number[];
 }
 
 // ---------------------------------------------------------------- actions
@@ -170,4 +172,6 @@ export interface PlayerView {
   seats: SeatView[];
   roundEnder: number | null;
   version: number;
+  /** Ids of cards captured this round (public: they were face up in a show). Absent for games saved before this field. */
+  capturedIds?: number[];
 }

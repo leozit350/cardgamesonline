@@ -359,7 +359,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         {ctrl.botLevel && <label class="bot-level" title={ctrl.setLevel ? "Bot difficulty (applies to every bot's next move)" : "Bot difficulty"}>
           <span>Bots</span>
           {ctrl.setLevel
-            ? <select aria-label="Bot difficulty" value={ctrl.botLevel} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
+            ? <select aria-label="Bot difficulty" value={ctrl.botLevel} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
             : <b aria-label="Bot difficulty">{LEVEL_LABEL[ctrl.botLevel]}</b>}
         </label>}
         <label class="toggle small-toggle" title="Show the values of cards you know on opponents' card backs">
@@ -451,8 +451,8 @@ function Chips({ sv, labelSS, limited }: { sv: SeatView; labelSS?: boolean; limi
   );
 }
 
-const LEVEL_LABEL = { easy: "Easy", normal: "Normal", hard: "Hard" } as const;
-function Opponent({ v, seat, info, showKnown, nameOf }: { v: PlayerView; seat: number; info?: { kind: string; connected: boolean; botLevel?: "easy" | "normal" | "hard"; status?: string }; showKnown: boolean; nameOf: (s: number, y?: boolean) => string }) {
+const LEVEL_LABEL = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman" } as const;
+function Opponent({ v, seat, info, showKnown, nameOf }: { v: PlayerView; seat: number; info?: { kind: string; connected: boolean; botLevel?: BotLevel; status?: string }; showKnown: boolean; nameOf: (s: number, y?: boolean) => string }) {
   const sv = v.seats[seat];
   const fanRef = useRef<HTMLDivElement>(null);
   const fw = useWidth(fanRef);
