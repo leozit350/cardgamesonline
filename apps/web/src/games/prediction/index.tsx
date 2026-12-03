@@ -12,7 +12,10 @@ export default function Prediction({ path, query }: { path: string[]; query: URL
     const level: BotLevel = lv === "easy" || lv === "hard" || lv === "inhuman" ? lv : "normal";
     const n = Number(query.get("n"));
     const players: PlayerCount = isPlayerCount(n) ? n : DEFAULT_PLAYERS;
-    return <SoloPage key={query.toString()} level={level} players={players} />;
+    const ok = (x: string): x is BotLevel => x === "easy" || x === "normal" || x === "hard" || x === "inhuman";
+    const parts = (query.get("levels") ?? "").split(",").filter(Boolean);
+    const levels = parts.length === players - 1 && parts.every(ok) ? (parts as BotLevel[]) : new Array<BotLevel>(players - 1).fill(level);
+    return <SoloPage key={query.toString()} levels={levels} players={players} />;
   }
   return <Home />;
 }

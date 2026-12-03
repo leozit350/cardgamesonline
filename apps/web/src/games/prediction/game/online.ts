@@ -89,7 +89,17 @@ export class OnlineGame extends Emitter implements GameController {
   config(botLevel: BotLevel) { this.conn.send({ t: "config", botLevel }); }
   setPlayers(numPlayers: PlayerCount) { this.conn.send({ t: "config", numPlayers }); }
   continueWithout(seat: number) { this.conn.send({ t: "continueWithout", seat }); }
-  get botLevel(): BotLevel | undefined { return this.room?.botLevel; }
+  seatLevel(seat: number, level: BotLevel) { this.conn.send({ t: "seatLevel", seat, level }); }
+  get botLevel(): BotLevel | "mixed" | undefined {
+    const r = this.room;
+    if (!r) return undefined;
+    if (r.isPublic) return r.botLevel;
+    const ls = new Set(r.seats.filter((s) => s.kind === "bot" && s.botLevel).map((s) => s.botLevel));
+    return ls.size > 1 ? "mixed" : (r.botLevel ?? [...ls][0]);
+  }
+  get setSeatLevel(): ((seat: number, l: BotLevel) => void) | undefined {
+    return this.room && !this.room.isPublic && this.isHost && this.mySeat !== null ? (s: number, l: BotLevel) => this.seatLevel(s, l) : undefined;
+  }
   get setLevel(): ((l: BotLevel) => void) | undefined {
     return this.room && !this.room.isPublic && this.isHost && this.mySeat !== null ? (l: BotLevel) => this.config(l) : undefined;
   }

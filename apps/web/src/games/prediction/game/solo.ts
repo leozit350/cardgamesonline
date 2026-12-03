@@ -25,11 +25,15 @@ export class SoloGame extends Emitter implements GameController {
   private lastActorBot = false;
   private runner = new BotRunner<PlayerView, Action, BotLevel>(() => new Worker(new URL("./bot.worker.ts", import.meta.url), { type: "module" }));
 
-  constructor(public level: BotLevel, public numPlayers: PlayerCount) {
+  /** Level of every seat (index 0 = the human, unused). */
+  levels: BotLevel[];
+
+  constructor(levels: BotLevel | BotLevel[], public numPlayers: PlayerCount) {
     super();
+    this.levels = Array.from({ length: numPlayers }, (_, i) => (Array.isArray(levels) ? levels[i - 1] : levels) ?? "normal");
     const names = BOT_NAMES.slice().sort(() => Math.random() - 0.5);
     this.seats = [{ seat: 0, kind: "human", name: getName(), connected: true }];
-    for (let i = 1; i < numPlayers; i++) this.seats.push({ seat: i, kind: "bot", name: "Bot " + names[i - 1], connected: true, botLevel: level });
+    for (let i = 1; i < numPlayers; i++) this.seats.push({ seat: i, kind: "bot", name: "Bot " + names[i - 1], connected: true, botLevel: this.levels[i] });
     this.startGame();
   }
 
@@ -50,10 +54,20 @@ export class SoloGame extends Emitter implements GameController {
     this.schedule();
   }
 
-  get botLevel() { return this.level; }
+  get botLevel(): BotLevel | "mixed" {
+    const ls = new Set(this.levels.slice(1));
+    return ls.size > 1 ? "mixed" : (this.levels[1] ?? "normal");
+  }
+  /** "All bots". */
   setLevel = (l: BotLevel) => {
-    this.level = l;
+    this.levels = this.levels.map(() => l);
     this.seats = this.seats.map((s) => (s.kind === "bot" ? { ...s, botLevel: l } : s));
+    this.emit();
+  };
+  setSeatLevel = (seat: number, l: BotLevel) => {
+    if (seat < 1 || seat >= this.numPlayers) return;
+    this.levels[seat] = l;
+    this.seats = this.seats.map((s) => (s.seat === seat ? { ...s, botLevel: l } : s));
     this.emit();
   };
 
@@ -67,7 +81,8 @@ export class SoloGame extends Emitter implements GameController {
     if ((s.phase === "play" || s.phase === "bet") && s.turn !== 0) {
       const seat = s.turn;
       const delay = botDelayMs(this.lastEvents, this.lastActorBot);
-      if (this.level === "hard" || this.level === "inhuman") this.strongBot(seat, delay);
+      const lv = this.levels[seat];
+      if (lv === "hard" || lv === "inhuman") this.strongBot(seat, delay);
       else this.after(delay, () => this.botAct(seat));
     } else if (s.phase === "roundEnd") {
       this.nextRoundAt = Date.now() + 20000;
@@ -80,7 +95,7 @@ export class SoloGame extends Emitter implements GameController {
   private strongBot(seat: number, delay: number) {
     const s = this.state;
     const version = s.version;
-    const level = this.level;
+    const level = this.levels[seat];
     const started = Date.now();
     this.runner.choose(viewFor(s, seat), level, CLIENT_BOT_BUDGET_MS[level as "hard" | "inhuman"]).then(
       (action) => this.after(Math.max(0, started + delay - Date.now()), () => {
@@ -95,7 +110,7 @@ export class SoloGame extends Emitter implements GameController {
     const s = this.state;
     if (!((s.phase === "play" || s.phase === "bet") && s.turn === seat)) return;
     try {
-      this.apply(seat, chooseBotAction(viewFor(s, seat), this.level === "inhuman" ? "hard" : this.level));
+      this.apply(seat, chooseBotAction(viewFor(s, seat), this.levels[seat] === "inhuman" ? "hard" : this.levels[seat]));
     } catch (e) { console.error("bot failed", e); }
   }
 
