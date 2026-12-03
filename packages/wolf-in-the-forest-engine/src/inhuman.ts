@@ -753,7 +753,7 @@ export function chooseInhumanAction(view: PlayerView, rng: () => number, opts: I
   const actions = enumerateActions(mine, led, view.pending, me);
   if (actions.length === 0) throw new Error("bot has no legal action");
   if (actions.length === 1) return actions[0];
-  const budget = opts.budgetMs ?? 1500;
+  const budget = opts.budgetMs ?? 2000;
   const maxTotal = opts.maxNodes ?? Math.round(budget * 3000);
   const start = nowMs();
   const sm = buildSampler(view, me);
