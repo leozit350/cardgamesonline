@@ -40,8 +40,8 @@ export interface PlayerState {
   handPublic: boolean[];
   captured: number; // cards taken by beating shows (1 pt each)
   scoutTokens: number; // tokens received when others scouted from your show (1 pt each)
-  scoutShowAvailable: boolean; // Scout & Show still usable this round (scoutShowUses > 0)
-  scoutShowUses: number; // remaining Scout & Show uses this round (1 for 3-5 players, 0 for 2)
+  scoutShowAvailable: boolean; // Pick & Play still usable this round (scoutShowUses > 0)
+  scoutShowUses: number; // remaining Pick & Play uses this round (1 for 3-5 players, 0 for 2)
   /** Remaining scout chips. Only meaningful when the variant limits scouting (2 players); 0 otherwise. */
   scoutChips: number;
   flipDecided: boolean; // during "flip" phase
@@ -84,7 +84,7 @@ export type Action =
       insertAt: number; // 0..hand.length (index in the hand after insertion)
     }
   | {
-      type: "scoutShow"; // uses the Scout & Show option: scout, then show immediately
+      type: "scoutShow"; // uses the Pick & Play option: scout, then show immediately
       fromEnd: "left" | "right";
       flip: boolean;
       insertAt: number;

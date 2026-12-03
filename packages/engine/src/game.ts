@@ -235,7 +235,7 @@ export function applyAction(state: GameState, seat: number, action: Action): App
         break;
       }
       case "scoutShow": {
-        if (!p.scoutShowAvailable || p.scoutShowUses <= 0) throw new RuleError("scout_show_used", "Scout & Show already used this round");
+        if (!p.scoutShowAvailable || p.scoutShowUses <= 0) throw new RuleError("scout_show_used", "Pick & Play already used this round");
         doScout(s, seat, action.fromEnd, action.flip, action.insertAt, true, events);
         doShow(s, seat, action.start, action.end, events);
         p.scoutShowUses -= 1;

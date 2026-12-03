@@ -172,7 +172,7 @@ describe("play", () => {
     // used flag
     const st2 = JSON.parse(JSON.stringify(st));
     st2.players[1].scoutShowAvailable = false;
-    expect(() => applyAction(st2, 1, { type: "scoutShow", fromEnd: "left", flip: false, insertAt: 3, start: 0, end: 2 })).toThrow(/Scout & Show/);
+    expect(() => applyAction(st2, 1, { type: "scoutShow", fromEnd: "left", flip: false, insertAt: 3, start: 0, end: 2 })).toThrow(/Pick & Play/);
   });
   it("legalActions are all legal; flip actions", () => {
     const s = setupPlay(fresh(), [tops(1, 5, 5, 9), tops(6, 7, 8), tops(2, 2, 3)], 0);

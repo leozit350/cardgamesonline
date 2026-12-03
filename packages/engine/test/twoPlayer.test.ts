@@ -10,7 +10,7 @@ const fresh = (seed = 1): GameState => createGame({ numPlayers: 2, seed }).state
 const play2 = (hands: ReturnType<typeof tops>[], turn = 0): GameState => setupPlay(fresh(), hands, turn);
 
 describe("2 players: setup", () => {
-  it("is configured for 2 rounds, 11 cards, no Scout & Show, 3 chips", () => {
+  it("is configured for 2 rounds, 11 cards, no Pick & Play, 3 chips", () => {
     expect(PLAYER_COUNT_RULES[2].rounds).toBe(2);
     const s = fresh();
     expect(s.totalRounds).toBe(2);
@@ -42,7 +42,7 @@ describe("2 players: setup", () => {
     }
   });
 
-  it("Scout & Show is illegal and never enumerated", () => {
+  it("Pick & Play is illegal and never enumerated", () => {
     let s = play2([tops(5, 6), tops(2, 3, 9)]);
     s = applyAction(s, 0, { type: "show", start: 0, end: 0 }).state;
     expect(legalActions(s, 1).some((a) => a.type === "scoutShow")).toBe(false);

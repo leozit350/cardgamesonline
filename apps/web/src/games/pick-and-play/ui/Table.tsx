@@ -93,7 +93,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         const oc = oldV?.active?.cards[idx];
         const val = oc ? topValue(oc) : topValue({ card: e.card, flipped: e.flipped });
         return `${who(e.seat)} scouted the ${e.fromEnd} ${val}${oc && oc.flipped !== e.flipped ? " (flipped)" : ""} into slot ${e.insertAt + 1}` +
-          (e.usedScoutShow ? " (Scout & Show)" : "");
+          (e.usedScoutShow ? " (Pick & Play)" : "");
       }
       case "handFlipped":
         return e.flipped ? `${who(e.seat)} flipped ${verb(e.seat, "your", "their")} hand` : null;
@@ -269,7 +269,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const baseHand = previewing ? dealt.slice().reverse().map((h) => ({ card: h.card, flipped: !h.flipped })) : dealt;
   const activeCards = v.active?.cards ?? [];
 
-  // local (previewed) hand/active after a pending Scout & Show scout
+  // local (previewed) hand/active after a pending Pick & Play scout
   const takenCard = pending && v.active ? v.active.cards[pending.fromEnd === "left" ? 0 : activeCards.length - 1] : null;
   const localHand = pending && takenCard ? insertHeld(baseHand, pending.insertAt, { card: takenCard.card, flipped: takenCard.flipped !== pending.flip }) : baseHand;
   const localActive = pending ? (pending.fromEnd === "left" ? activeCards.slice(1) : activeCards.slice(0, -1)) : activeCards;
@@ -288,11 +288,11 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     if (!selIdx.length) return null;
     if (!sel) return { ok: false, text: "Selected cards must be next to each other" };
     if (pending && limited) return { ok: false, text: "Confirm your scout first (or Undo)" };
-    if (pending && !ssAvailable) return { ok: false, text: "Scout & Show already used this round" };
+    if (pending && !ssAvailable) return { ok: false, text: "Pick & Play already used this round" };
     const cards = localHand.slice(sel.a, sel.b + 1);
     const kind = classifyShow(cards);
     if (!kind) return { ok: false, text: "Not a valid combo" };
-    const name = (pending ? "Scout & Show: " : "") + (kind === "set" ? (cards.length === 1 ? "Single card" : `Set of ${cards.length}`) : `Run of ${cards.length}`);
+    const name = (pending ? "Pick & Play: " : "") + (kind === "set" ? (cards.length === 1 ? "Single card" : `Set of ${cards.length}`) : `Run of ${cards.length}`);
     const wins = beats(cards, localActive.length ? localActive : null);
     return wins ? { ok: true, text: localActive.length ? `${name} — beats current` : name }
       : { ok: false, text: `${name} — doesn't beat current` };
@@ -444,7 +444,7 @@ function Chips({ sv, labelSS, limited }: { sv: SeatView; labelSS?: boolean; limi
         </span>
       ) : <>
       <span class="chip" data-token={sv.seat} title="Scout tokens" aria-label={`Tokens ${sv.scoutTokens}`}><Icon k="tok" />{sv.scoutTokens}</span>
-      <span class={`chip ss ${sv.scoutShowAvailable ? "on" : "off"}`} title={sv.scoutShowAvailable ? "Scout & Show available" : "Scout & Show used"} aria-label={sv.scoutShowAvailable ? "Scout and Show available" : "Scout and Show used"}><Icon k="ss" />{labelSS && <span class="sslabel">{sv.scoutShowAvailable ? "Scout & Show ready" : "Scout & Show used"}</span>}</span>
+      <span class={`chip ss ${sv.scoutShowAvailable ? "on" : "off"}`} title={sv.scoutShowAvailable ? "Pick & Play ready" : "Pick & Play used"} aria-label={sv.scoutShowAvailable ? "Pick & Play ready" : "Pick & Play used"}><Icon k="ss" />{labelSS && <span class="sslabel">{sv.scoutShowAvailable ? "Pick & Play ready" : "Pick & Play used"}</span>}</span>
       </>}
       <span class="chip total" title="Total score (previous rounds)" aria-label={`Total ${sv.total}`}><Icon k="sum" />{sv.total}</span>
     </div>
@@ -669,7 +669,7 @@ function ActionBar(p: {
   else if (p.carry && p.carry.kbd) msg = "Left/Right to choose a gap, Enter to place, F to flip, Esc to put it back.";
   else if (p.combo) msg = p.combo.text;
   else if (p.pending && p.limited) msg = "Card added (green outline). Confirm the scout, or Undo.";
-  else if (p.pending) msg = p.ssAvailable ? "Card added (green outline). End your turn, or select cards and Show (Scout & Show)." : "Card added (green outline). Scout & Show already used this round: end your turn.";
+  else if (p.pending) msg = p.ssAvailable ? "Card added (green outline). End your turn, or select cards and Show (Pick & Play)." : "Card added (green outline). Pick & Play already used this round: end your turn.";
   else if (p.limited && p.noChips && p.hasActive && !p.isOwnShow) msg = "No scout chips left — you must Show. Select neighbouring cards to show.";
   else if (p.limited && p.hasActive && !p.isOwnShow) msg = `Select neighbouring cards to show, or scout an end card (${p.chipsLeft} chip${p.chipsLeft === 1 ? "" : "s"} left).`;
   else msg = p.hasActive ? "Select neighbouring cards to show, or pick up an end card of the table cards to scout." : "Select neighbouring cards to show.";
@@ -685,7 +685,7 @@ function ActionBar(p: {
           ? <button class="btn small ghost end-quiet" onClick={p.onEnd}>{p.limited ? "Confirm scout" : "End turn (scout only)"}</button>
           : p.pending && <button class="btn primary" autoFocus onClick={p.onEnd}>{p.limited ? "Confirm scout" : "End turn (scout only)"}</button>}
         {/* The Show button stays in the layout while carrying (hidden) so the bar's height never changes. */}
-        {!(p.pending && p.limited) && <button class="btn primary" disabled={!!p.carry || !myTurn || !p.combo?.ok || (!!p.pending && !p.ssAvailable)} onClick={p.onShow} title={p.pending && !p.ssAvailable ? "Scout & Show already used this round" : undefined}>{p.pending ? "Show (Scout & Show)" : "Show"}</button>}
+        {!(p.pending && p.limited) && <button class="btn primary" disabled={!!p.carry || !myTurn || !p.combo?.ok || (!!p.pending && !p.ssAvailable)} onClick={p.onShow} title={p.pending && !p.ssAvailable ? "Pick & Play already used this round" : undefined}>{p.pending ? "Show (Pick & Play)" : "Show"}</button>}
       </div>
     </div>
   );

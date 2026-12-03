@@ -215,7 +215,7 @@ function buildOptions(ctx: Ctx, scoutShowAvailable: boolean, fast = false): Opt[
     out.push({ action: { type: "show", start, end }, score: sv });
   }
   if (active && canScoutFrom(active, seat) && (!ctx.limited || ctx.view.seats[seat].scoutChips > 0)) {
-    // fast (rollout) mode: only look for a Scout & Show after scouts that are themselves close to the best
+    // fast (rollout) mode: only look for a Pick & Play after scouts that are themselves close to the best
     let fastGate = -Infinity;
     if (fast && scoutShowAvailable) {
       const base = evalHand(ctx, hand);
