@@ -38,10 +38,12 @@ export function saveSoloLevels(game: string, levels: SeatLevel[]) {
 const stop = (e: Event) => e.stopPropagation(); // nameplates may be click / drop targets
 
 /** Compact select for one bot. */
-export function LevelSelect({ value, onChange, label, disabled }: { value: SeatLevel; onChange: (l: SeatLevel) => void; label: string; disabled?: boolean }) {
+export function LevelSelect({ value, onChange, label, disabled, compact }: { value: SeatLevel; onChange: (l: SeatLevel) => void; label: string; disabled?: boolean; compact?: boolean }) {
+  // Phones: a single letter (E/N/H/I) keeps nameplates readable; the full name stays in aria-label and title.
+  const short = !!compact && typeof matchMedia === "function" && matchMedia("(max-width: 699px)").matches;
   return (
-    <select class="lvl-select" aria-label={label} value={value} disabled={disabled} onClick={stop} onPointerDown={stop} onKeyDown={stop} onChange={(e) => onChange((e.target as HTMLSelectElement).value as SeatLevel)}>
-      {SEAT_LEVELS.map((l) => <option key={l} value={l}>{SEAT_LEVEL_LABEL[l]}</option>)}
+    <select title={SEAT_LEVEL_LABEL[value]} class={`lvl-select${compact ? " lvl-compact" : ""}`} aria-label={label} value={value} disabled={disabled} onClick={stop} onPointerDown={stop} onKeyDown={stop} onChange={(e) => onChange((e.target as HTMLSelectElement).value as SeatLevel)}>
+      {SEAT_LEVELS.map((l) => <option key={l} value={l} title={SEAT_LEVEL_LABEL[l]}>{short ? SEAT_LEVEL_LABEL[l][0] : SEAT_LEVEL_LABEL[l]}</option>)}
     </select>
   );
 }

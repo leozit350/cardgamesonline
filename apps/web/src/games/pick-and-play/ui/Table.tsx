@@ -474,7 +474,7 @@ function Opponent({ v, seat, info, showKnown, nameOf, onLevel }: { v: PlayerView
       <div class="opp-head">
         <span class={`dot ${info?.connected === false ? "off" : "on"}`} title={info?.connected === false ? "Disconnected" : "Connected"} />
         <span class="name">{nameOf(seat, false)}</span>
-        {isBot && onLevel && info?.botLevel && <LevelSelect value={info.botLevel} label={`${nameOf(seat, false)} difficulty`} onChange={(l) => onLevel(seat, l)} />}
+        {isBot && onLevel && info?.botLevel && <LevelSelect compact value={info.botLevel} label={`${nameOf(seat, false)} difficulty`} onChange={(l) => onLevel(seat, l)} />}
         {isBot && !(onLevel && info?.botLevel) && <span class="badge">bot{info?.botLevel ? ` · ${LEVEL_LABEL[info.botLevel]}` : ""}</span>}
         {info?.status === "away" && <span class="badge wait">away</span>}
         {v.phase === "flip" && <span class={`badge ${sv.flipDecided ? "ok" : "wait"}`}>{sv.flipDecided ? "decided" : "deciding"}</span>}
