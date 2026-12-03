@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  RuleError, SUPPORTED_PLAYER_COUNTS, apply, deckSizeFor, isLegal, legalActions, newGame, nextRound, prefixLength, totals, viewFor,
+  RuleError, SUPPORTED_PLAYER_COUNTS, apply, deckSizeFor, isLegal, legalActions, newGame, nextRound, prefixLength, totals, viewFor, longestRun, runBonus,
   MIN_PLAYERS, MAX_PLAYERS, RACK_SIZE, TARGET_SCORE, type GameState, type PlayerCount,
 } from "../src";
 import { ASC } from "./helpers";
@@ -147,7 +147,7 @@ describe("Frame-0 and scoring", () => {
   function nearWin(): GameState {
     const s = fresh(3);
     const players = clone(s.players);
-    players[0].frame = [1, 2, 3, 4, 5, 6, 7, 8, 9, 30];
+    players[0].frame = [1, 3, 5, 7, 9, 11, 13, 15, 17, 30]; // no runs, so no bonus
     players[1].frame = [3, 9, 12, 2, 20, 21, 22, 23, 24, 25]; // prefix 3
     players[2].frame = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]; // prefix 1
     return { ...s, players, deck: [10, 40, 41], discard: [45] };
@@ -156,6 +156,30 @@ describe("Frame-0 and scoring", () => {
     expect(prefixLength([3, 9, 12, 2])).toBe(3);
     expect(prefixLength([1, 1, 2])).toBe(1);
     expect(prefixLength(ASC)).toBe(10);
+  });
+  it("longestRun and runBonus (3 → 50, 4 → 100, 5 → 200, 6+ → 400, only the longest run)", () => {
+    expect(longestRun([2, 9, 14, 20, 26, 31, 37, 44, 50, 58])).toBe(1);
+    expect(runBonus([2, 9, 14, 20, 26, 31, 37, 44, 50, 58])).toBe(0);
+    expect(longestRun([2, 3, 9, 20, 26, 31, 37, 44, 50, 58])).toBe(2);
+    expect(runBonus([2, 3, 4, 20, 26, 31, 37, 44, 50, 58])).toBe(50);
+    expect(runBonus([2, 3, 4, 20, 21, 22, 23, 44, 50, 58])).toBe(100);
+    expect(runBonus([1, 5, 10, 11, 12, 13, 14, 44, 50, 58])).toBe(200);
+    expect(runBonus([1, 5, 10, 11, 12, 13, 14, 15, 50, 58])).toBe(400);
+    expect(runBonus(ASC)).toBe(400);
+    expect(longestRun([5, 6, 7, 3, 4])).toBe(3); // not required to be ascending overall
+  });
+  it("the caller adds their run bonus; others never get one", () => {
+    const s = nearWin();
+    const frame0 = [2, 3, 4, 5, 20, 26, 31, 37, 44, 0];
+    const st = { ...JSON.parse(JSON.stringify(s)) } as GameState;
+    st.players[0].frame = frame0.slice(0, 9).concat([st.players[0].frame[9]]);
+    st.players[1].frame = [1, 2, 3, 4, 5, 6, 60, 59, 58, 57];
+    st.deck = [...st.deck.filter((c) => c !== 50), 50];
+    const a = apply(st, 0, { type: "draw", from: "deck" }).state;
+    const placed = apply(a, 0, { type: "place", slot: 9 }).state;
+    const r = apply(placed, 0, { type: "call" });
+    const end = r.events.find((e) => e.type === "roundEnd")!;
+    expect(end).toMatchObject({ bonus: [100, 0, 0], scores: [175, 35, 5] });
   });
   it("calling Frame-0 ends the round: 75 for the caller, 5 x prefix for others", () => {
     const s = nearWin();
@@ -181,7 +205,7 @@ describe("Frame-0 and scoring", () => {
     expect(totals(n)).toEqual([75, 15, 5]);
   });
   it("a discard-drawn winning card also calls Frame-0", () => {
-    const s = { ...nearWin(), discard: [10] };
+    const s = { ...nearWin(), discard: [45] };
     const a = apply(s, 0, { type: "draw", from: "discard" }).state;
     const c = apply(a, 0, { type: "place", slot: 9 }).state;
     expect(apply(c, 0, { type: "call" }).state.roundWinner).toBe(0);

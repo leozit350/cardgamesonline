@@ -1,18 +1,18 @@
-import { FRAME_0_SCORE, PREFIX_POINTS, prefixLength, type GameEvent, type PlayerView } from "@cgo/frame-0-engine";
+import { FRAME_0_SCORE, PREFIX_POINTS, longestRun, prefixLength, runBonus, type GameEvent, type PlayerView } from "@cgo/frame-0-engine";
 import { useEffect, useState } from "preact/hooks";
 import type { GameController } from "../game/controller";
 import type { SoloGame } from "../game/solo";
-import { Rack } from "./Rack";
+import { Rack, runSpan } from "./Rack";
 
 type NameOf = (seat: number, you?: boolean) => string;
 type RoundEnd = Extract<GameEvent, { type: "roundEnd" }>;
 
 /** A compact stacked rack of revealed cards with the ascending prefix lit and per-card points. */
-function Revealed({ frame, seat }: { frame: number[]; seat: number }) {
+function Revealed({ frame, seat, hiRun }: { frame: number[]; seat: number; hiRun?: boolean }) {
   const pre = prefixLength(frame);
   return (
     <div class="f0-rev" aria-label={`${pre} cards in order`}>
-      <Rack cards={frame} seat={seat} size="res" pre={pre} showPts plates label="Final rack, lowest at the bottom" />
+      <Rack cards={frame} seat={seat} size="res" pre={pre} showPts plates run={hiRun ? runSpan(frame) : null} label="Final rack, lowest at the bottom" />
     </div>
   );
 }
@@ -34,6 +34,7 @@ export function RoundResults({ v, ctrl, ev, nameOf }: { v: PlayerView; ctrl: Gam
             const win = v.roundWinner === s.seat;
             const pre = prefixLength(frame);
             const score = !fallback ? ev!.scores[s.seat] : s.roundScores[s.roundScores.length - 1] ?? pre * PREFIX_POINTS;
+            const bonus = win ? (!fallback && ev!.bonus ? ev!.bonus[s.seat] : runBonus(frame)) : 0;
             return (
               <li key={s.seat} class={s.seat === v.viewer ? "you" : ""}>
                 <div class="f0-res-head">
@@ -42,7 +43,8 @@ export function RoundResults({ v, ctrl, ev, nameOf }: { v: PlayerView; ctrl: Gam
                   <b class="f0-res-score">+{score}</b>
                   <span class="f0-res-total" title="Total">{s.total} / {v.targetScore}</span>
                 </div>
-                <Revealed frame={frame} seat={s.seat} />
+                {win && <p class="f0-res-bonus" data-testid="res-bonus">Frame-0 {FRAME_0_SCORE}{bonus > 0 ? ` + run of ${longestRun(frame)} bonus ${bonus}` : ""} = {FRAME_0_SCORE + bonus}</p>}
+                <Revealed frame={frame} seat={s.seat} hiRun={win && bonus > 0} />
               </li>
             );
           })}

@@ -3,7 +3,7 @@ export * from "./protocol";
 export * from "./botDelay";
 export * from "./playerCounts";
 export { newGame, nextRound, apply, isLegal, legalActions, totals, targetScore, canDrawDeck } from "./game";
-export { RuleError, prefixLength, prefixScore, isFrame0 } from "./rules";
+export { RuleError, prefixLength, prefixScore, isFrame0, longestRun, runBonus } from "./rules";
 export { viewFor } from "./view";
 export { chooseBotAction } from "./bot";
 export type { BotLevel } from "./bot";

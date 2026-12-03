@@ -1,4 +1,4 @@
-import { FRAME_0_SCORE, MAX_PLAYERS, MIN_PLAYERS, PREFIX_POINTS, RACK_SIZE, TARGET_SCORE } from "@cgo/frame-0-engine";
+import { FRAME_0_SCORE, RUN_BONUS, MAX_PLAYERS, MIN_PLAYERS, PREFIX_POINTS, RACK_SIZE, TARGET_SCORE } from "@cgo/frame-0-engine";
 import { MaxCardCtx } from "./Card";
 import { Rack } from "./Rack";
 
@@ -23,6 +23,9 @@ export function HowTo({ onClose }: { onClose?: () => void }) {
         <p>Everyone's rack is hidden from the others. You can see which slot an opponent replaces, but you have to remember what went there.</p>
         <h3>Scoring</h3>
         <p>When all ten slots are in strictly rising order you may call <b>Frame-0!</b>: the round ends at once and you score {FRAME_0_SCORE} points. Calling is your choice. After a turn that leaves your frame in order you can call, or choose <b>Keep playing</b> and carry on; you can also call at the start of any later turn while it is still in order. Everyone else scores {PREFIX_POINTS} points for each card in their rising run counted from slot 1. The running points show on your cards as you go.</p>
+        <p><b>Run bonus.</b> The player who calls also scores a bonus for their longest run of consecutive numbers sitting in adjacent slots, each exactly one more than the slot before: {RUN_BONUS.slice().reverse().map(([n, pts]) => `${n}${n === 6 ? "+" : ""} in a row = ${pts}`).join(", ")}. Only the longest run counts and nobody else gets a bonus, so with a run already in place it can be worth playing on to lengthen it before you call. Your longest run is marked on your rack as you build it.</p>
+        <Row cards={[4, 5, 6, 7, 27, 33, 38, 42, 45, 49]} lit={10} />
+        <p>Here 4, 5, 6, 7 is a run of four: calling would score {FRAME_0_SCORE} + 100 = {FRAME_0_SCORE + 100}.</p>
         <Row cards={[4, 9, 15, 21, 19, 33, 38, 12, 45, 49]} lit={4} />
         <p>Here the first four are in order (4 &lt; 9 &lt; 15 &lt; 21), so this frame scores {4 * PREFIX_POINTS}. The first player to reach {TARGET_SCORE} points ends the game after that round; the highest total wins. If the deck runs out, the discard pile is reshuffled into a new deck.</p>
         <p class="f0-fine">Frame-0 is an unofficial fan recreation of the rules of the card game Rack-O. Not affiliated with or endorsed by its publisher. All art is original.</p>

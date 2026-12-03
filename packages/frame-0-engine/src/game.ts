@@ -2,7 +2,7 @@ import type { Action, ApplyResult, Card, GameConfig, GameEvent, GameState, Playe
 import { clone } from "./clone";
 import { FRAME_0_SCORE, MAX_ROUND_TURNS, PREFIX_POINTS, RACK_SIZE, TARGET_SCORE, deckSizeFor, isPlayerCount } from "./playerCounts";
 import { makeRng, shuffle } from "./rng";
-import { RuleError, isFrame0, prefixLength } from "./rules";
+import { RuleError, isFrame0, prefixLength, runBonus } from "./rules";
 
 function dealRound(prev: GameState | null, config: GameConfig, round: number): ApplyResult {
   const n = config.numPlayers;
@@ -64,7 +64,8 @@ export function canDrawDeck(deckSize: number, discardCount: number): boolean {
 
 function endRound(s: GameState, winner: number | null, events: GameEvent[]): void {
   const prefixLengths = s.players.map((p) => prefixLength(p.frame));
-  const scores = s.players.map((_, i) => (i === winner ? FRAME_0_SCORE : prefixLengths[i] * PREFIX_POINTS));
+  const bonus = s.players.map((p, i) => (i === winner ? runBonus(p.frame) : 0));
+  const scores = s.players.map((_, i) => (i === winner ? FRAME_0_SCORE + bonus[i] : prefixLengths[i] * PREFIX_POINTS));
   s.players.forEach((p, i) => p.roundScores.push(scores[i]));
   s.roundWinner = winner;
   events.push({
@@ -74,6 +75,7 @@ function endRound(s: GameState, winner: number | null, events: GameEvent[]): voi
     reason: winner === null ? "stalemate" : "frame0",
     scores,
     prefixLengths,
+    bonus,
     frames: s.players.map((p) => p.frame.slice()),
   });
   const t = totals(s);

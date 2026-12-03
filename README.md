@@ -35,7 +35,9 @@ Hold a rack of ten overlapping numbered cards and get them in rising order, lowe
 bottom. Opponents' racks stay hidden (you see which slot they replace, but have to remember it). On your turn draw from the deck or the discard pile, then swap the card into any slot
 (the old card goes face up on the discard pile). Complete all ten in order and you may call
 **Frame-0!** for 75 points, or keep playing if you prefer (calling is optional); everyone else
-scores 5 per card in their rising run from slot 1.
+scores 5 per card in their rising run from slot 1. The caller also earns a **run bonus** for their
+longest run of consecutive numbers in adjacent slots (3 in a row = 50, 4 = 100, 5 = 200, 6 or more = 400),
+which is a reason to keep playing before you call.
 First to 500 wins. Online rooms, quick play with bots, and a solo mode; every draw and swap is
 animated from the exact piles and slots involved, and you drag cards straight from a pile into
 your rack (or a deck card onto the discard pile); a drawn card rests lifted on its pile.

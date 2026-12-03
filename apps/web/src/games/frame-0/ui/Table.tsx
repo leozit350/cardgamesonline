@@ -1,5 +1,5 @@
 import {
-  ANIM_MS, FRAME_0_SCORE, RACK_SIZE, PREFIX_POINTS, canDrawDeck, deckSizeFor, prefixLength,
+  ANIM_MS, FRAME_0_SCORE, RACK_SIZE, PREFIX_POINTS, canDrawDeck, deckSizeFor, prefixLength, runBonus,
   type BotLevel, type GameEvent, type PlayerView, type SeatView,
 } from "@cgo/frame-0-engine";
 import { createPortal } from "preact/compat";
@@ -10,15 +10,17 @@ import type { GameController } from "../game/controller";
 import type { OnlineGame } from "../game/online";
 import { useRerender } from "../../../shared/hooks";
 import { Logo, MaxCardCtx, Tile } from "./Card";
-import { Rack } from "./Rack";
+import { Rack, runSpan } from "./Rack";
 import { Presence, Spectating } from "./Presence";
 import { GameOver, RoundResults } from "./Results";
 
 type RoundEnd = Extract<GameEvent, { type: "roundEnd" }>;
 const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard" };
+import { RUN_BONUS } from "@cgo/frame-0-engine";
+const runBonusFor = (len: number): number => RUN_BONUS.find(([m]) => len >= m)?.[1] ?? 0;
 const SLOT_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
 
-interface Group { flyers: FlySpec[]; hide: string[]; wait?: number; banner?: number; pulse?: boolean; hl?: string }
+interface Group { flyers: FlySpec[]; hide: string[]; gap?: string; wait?: number; banner?: number; pulse?: boolean; hl?: string }
 type Pending = { slot: number | null; rect: R };
 type Pile = "deck" | "discard";
 interface DragSt { pile: Pile; held: boolean; value: number | null; w: number; h: number; hs: number | null; hd: boolean; settled: boolean }
@@ -39,6 +41,8 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const [animating, setAnimating] = useState(false);
   const [sent, setSent] = useState(false);
   const [hid, setHid] = useState<Set<string>>(new Set());
+  /** Slots drawn as an empty gap while a card is being swapped in a flight. */
+  const [gapSet, setGapSet] = useState<Set<string>>(new Set());
   const [flyers, setFlyers] = useState<Flying[]>([]);
   const flyersRef = useRef<Flying[]>([]);
   const doneRef = useRef(new Map<number, () => void>());
@@ -148,32 +152,33 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         const slot = slotRectOf(root, e.seat, e.slot), disc = rect("discard");
         const start = own ?? (validR(pile) ? liftRect(pile) : null);
         const placed = e.card ?? (e.seat === me ? view.seats[me]?.frame?.[e.slot] ?? null : null);
+        const sh = e.seat === me ? "me" : "mini";
+        // The cards keep the look of the real rack tiles at both ends (in-order gold, running points).
+        const oldF = shownRef.current?.seats[e.seat]?.frame ?? null, newF = view.seats[e.seat]?.frame ?? null;
+        const decoOf = (f: readonly number[] | null | undefined) => (f && e.seat === me && e.slot < prefixLength(f) ? { ord: true, pts: (e.slot + 1) * PREFIX_POINTS } : undefined);
         const fl: FlySpec[] = [];
         const hide: string[] = [];
+        // Phase 1: the incoming card flies in small and on top, hovering over the slot; phase 2 it grows into the slot.
+        const inDur = own ? 130 : 300;
         if (validR(slot) && validR(disc)) {
-          // The replaced card stays in its layer for a beat, then leaves for the discard pile.
-          fl.push({ value: e.replaced, segs: [
-            { from: slot, to: slot, layer: { seat: e.seat, slot: e.slot }, dur: own ? 40 : 150 },
-            { from: slot, to: disc, layer: "top", dur: 330, arc: 8, fade: !sameShape(slot, disc) },
+          // The replaced card stays put (in its own layer, under its neighbours) until the incoming card is almost there, then leaves for the discard pile.
+          fl.push({ value: e.replaced, deco: decoOf(oldF), segs: [
+            { from: slot, to: slot, layer: { seat: e.seat, slot: e.slot }, dur: Math.max(40, inDur - 40), rest: sh },
+            { from: slot, to: disc, layer: "top", dur: 330, arc: 8, fade: !sameShape(slot, disc), lift: true },
           ] });
           hide.push("discard");
         }
         if (validR(slot) && validR(start)) {
-          const segs: Seg[] = [];
-          const lay = { seat: e.seat, slot: e.slot };
-          if (own) segs.push({ from: own, to: slot, layer: lay, dur: 170, ease: "cubic-bezier(.2,.7,.3,1)" });
-          else {
-            // Flies on top while it is small and in transit, then slots into the rack's own layer.
-            const dx = start.left - slot.left, dy = start.top - slot.top;
-            const len = Math.hypot(dx, dy) || 1;
-            const back = Math.min(len * 0.45, slot.width * 0.45);
-            const mid: R = { ...slot, left: slot.left + (dx / len) * back, top: slot.top + (dy / len) * back };
-            segs.push({ from: start, to: mid, layer: "top", dur: 300, arc: 18, fade: !sameShape(start, slot), ease: "cubic-bezier(.35,.1,.55,1)" });
-            segs.push({ from: mid, to: slot, layer: lay, dur: 200, ease: "cubic-bezier(.2,.7,.3,1)" });
-          }
-          fl.push({ value: placed, segs });
+          const k = slot.width >= start.width ? 1 : Math.max(0.5, (1.8 * slot.width) / start.width);
+          const hw = start.width * k, hh = start.height * k;
+          const hov: R = { left: slot.left + (slot.width - hw) / 2, top: slot.top + (slot.height - hh) / 2, width: hw, height: hh };
+          const segs: Seg[] = [
+            { from: start, to: hov, layer: "top", dur: inDur, arc: own ? 0 : 18, fade: !sameShape(start, hov), ease: own ? "cubic-bezier(.2,.7,.3,1)" : "cubic-bezier(.35,.1,.55,1)" },
+            { from: hov, to: slot, layer: "top", dur: 130, ease: "cubic-bezier(.2,.7,.3,1)", land: sh },
+          ];
+          fl.push({ value: placed, deco: decoOf(newF), reveal: slotK, segs });
         }
-        if (fl.length) { plan.push({ flyers: fl, hide: [...hide, slotK], hl: slotK }); }
+        if (fl.length) { plan.push({ flyers: fl, hide: [...hide, slotK], gap: slotK, hl: slotK }); }
       } else if (e.type === "discardDrawn") {
         const own = e.seat === me && ownFrom.current?.kind === "discard" ? ownFrom.current.rect : null;
         if (e.seat === me) ownFrom.current = null;
@@ -217,7 +222,12 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const runGroup = async (g: Group) => {
     if (g.banner !== undefined) setBanner(g.banner);
     if (g.pulse) setPulse((p) => p + 1);
-    await Promise.all([...g.flyers.map((f) => fly(f).then(() => { const r = f.reveal; if (r) setHid((h) => { const n = new Set(h); n.delete(r); return n; }); })), g.wait ? sleep(g.wait) : Promise.resolve()]);
+    if (g.gap) { const k = g.gap; setGapSet((h) => new Set(h).add(k)); }
+    await Promise.all([...g.flyers.map((f) => fly(f).then(() => {
+      const r = f.reveal;
+      if (r) { setHid((h) => { const n = new Set(h); n.delete(r); return n; }); setGapSet((h) => { const n = new Set(h); n.delete(r); return n; }); }
+    })), g.wait ? sleep(g.wait) : Promise.resolve()]);
+    if (g.gap) { const k = g.gap; setGapSet((h) => { const n = new Set(h); n.delete(k); return n; }); }
     if (g.banner !== undefined) setBanner(null);
     if (g.hide.length) setHid((h) => { const n = new Set(h); g.hide.forEach((k) => n.delete(k)); return n; });
     if (g.hl) {
@@ -233,9 +243,19 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     busy.current = true;
     try {
       while (ctrl.queue.length) {
-        if (shownRef.current === null && ctrl.queue.length > 1) ctrl.queue.splice(0, ctrl.queue.length - 1);
+        let dealEv: GameEvent | undefined;
+        if (shownRef.current === null && ctrl.queue.length > 1) {
+          // Nothing shown yet: jump to the latest view, but never lose a deal that came with a skipped update.
+          const dropped = ctrl.queue.splice(0, ctrl.queue.length - 1);
+          for (const d of dropped) { const r = d.events.find((x) => x.type === "roundStart"); if (r) dealEv = r; }
+        }
         const u = ctrl.queue.shift()!;
+        if (dealEv && !u.events.some((x) => x.type === "roundStart") && u.view.phase === "play" && u.view.turnsThisRound === 0) u.events = [dealEv, ...u.events];
         const old = shownRef.current;
+        if (!old && u.view.phase === "play" && u.view.turnsThisRound === 0 && u.view.step === "draw" && u.view.drawn === null && !u.events.some((x) => x.type === "roundStart")) {
+          // A fresh round seen for the first time (joined or resynced without its roundStart): deal it anyway.
+          u.events = [{ type: "roundStart", round: u.view.round, startSeat: u.view.turn, discardTop: u.view.discardTop as number, deckSize: u.view.deckSize }, ...u.events];
+        }
         const root = rootRef.current;
         const me = u.view.viewer;
         for (const e of u.events) {
@@ -268,6 +288,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         setShown(u.view);
         try { for (const g of plan) await runGroup(g); } catch (err) { console.error("animation failed", err); }
         setHid(new Set());
+        setGapSet(new Set());
         setF([]);
         doneRef.current.forEach((r) => r());
         doneRef.current.clear();
@@ -293,6 +314,8 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const myFrame0 = meView?.frame ?? null;
   const pre = myFrame0 ? prefixLength(myFrame0) : 0;
   const ordered = pre === RACK_SIZE;
+  const run = runSpan(myFrame0);
+  const bonus = ordered && myFrame0 ? runBonus(myFrame0) : 0;
   const myTurn = !!v && me !== null && v.phase === "play" && v.turn === me && !animating && !sent;
   const canDraw = myTurn && v!.step === "draw";
   const canPlace = myTurn && v!.step === "place" && v!.drawn?.card != null;
@@ -408,7 +431,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
       if (!d || !d.started || !st) return;
       suppressClick.current = Date.now();
       const root = rootRef.current;
-      const gEl = root?.querySelector<HTMLElement>(".f0-rk-ghost") ?? ghostRef.current;
+      const gEl = ghostRef.current;
       const rect: R = gEl ? toR(gEl.getBoundingClientRect()) : { left: posRef.current.x - offRef.current.x, top: posRef.current.y - offRef.current.y, width: st.w, height: st.h };
       if (e && st.hs !== null) {
         setDrag({ ...st, settled: true });
@@ -448,7 +471,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
 
   const maxCard = deckSizeFor(v.numPlayers);
   const myFrame = myFrame0;
-  const ptsNow = pre === RACK_SIZE ? FRAME_0_SCORE : pre * PREFIX_POINTS;
+  const ptsNow = pre === RACK_SIZE ? FRAME_0_SCORE + bonus : pre * PREFIX_POINTS;
   const order: number[] = [];
   for (let k = me === null ? 0 : 1; k < v.numPlayers; k++) order.push(((me ?? 0) + k) % v.numPlayers);
   const turnName = v.phase === "play" ? nameOf(v.turn) : "";
@@ -457,8 +480,8 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   let prompt: string;
   if (v.phase !== "play") prompt = v.phase === "roundEnd" ? "Round over" : "Game over";
   else if (me !== null && v.turn === me) {
-    if (v.step === "call") prompt = "Your frame is in order! Call Frame-0 to end the round, or keep playing.";
-    else if (v.step === "draw") prompt = ordered ? "Your frame is in order! Call Frame-0, or draw to keep playing." : "Your turn: tap or drag the deck or the discard.";
+    if (v.step === "call") prompt = bonus ? `Your frame is in order! Call now for ${FRAME_0_SCORE} + ${bonus} run bonus, or keep playing to build a longer run.` : "Your frame is in order! Call Frame-0 to end the round, or keep playing.";
+    else if (v.step === "draw") prompt = ordered ? (bonus ? `Your frame is in order! Call now for ${FRAME_0_SCORE} + ${bonus} run bonus, or draw to build a longer run.` : "Your frame is in order! Call Frame-0, or draw to keep playing.") : "Your turn: tap or drag the deck or the discard.";
     else if (fromDeck) prompt = `You drew the ${drawnVal}. Drag it to a slot, or onto the discard pile to discard it (or tap one).`;
     else prompt = `You took the ${drawnVal}. Drag it to a slot, or tap a slot.`;
   } else if (v.step === "call") prompt = `${turnName} is deciding…`;
@@ -483,16 +506,16 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   // Flights drawn inside a rack's own stacking context, plus the hovering card.
   const rackNodes = (seat: number): ComponentChildren[] => flyers.flatMap((f) => {
     const seg = f.segs[f.idx];
-    return seg && seg.layer !== "top" && seg.layer.seat === seat ? [<SegFlyer key={`${f.id}:${f.idx}`} value={f.value} seg={seg} onDone={() => segDone(f.id)} />] : [];
+    return seg && seg.layer !== "top" && seg.layer.seat === seat ? [<SegFlyer key={`${f.id}:${f.idx}`} value={f.value} deco={f.deco} seg={seg} onDone={() => segDone(f.id)} />] : [];
   });
   const topFlyers = flyers.flatMap((f) => {
     const seg = f.segs[f.idx];
-    return seg && seg.layer === "top" ? [<SegFlyer key={`${f.id}:${f.idx}`} value={f.value} seg={seg} onDone={() => segDone(f.id)} />] : [];
+    return seg && seg.layer === "top" ? [<SegFlyer key={`${f.id}:${f.idx}`} value={f.value} deco={f.deco} seg={seg} onDone={() => segDone(f.id)} />] : [];
   });
-  const myExtra = [
-    ...(me !== null ? rackNodes(me) : []),
-    drag && drag.hs !== null ? <div key="ghost" class="f0-rk-ghost" style={{ top: `calc(${RACK_SIZE - 1 - drag.hs} * var(--step))`, zIndex: RACK_SIZE - drag.hs }}><Tile v={ghostVal} /></div> : null,
-  ];
+  const myExtra = me !== null ? rackNodes(me) : [];
+  // The slot a dragged card hovers over shows a gap (its card is hidden); the card itself stays small, on top, at the pointer.
+  const gap = new Set(gapSet);
+  if (drag && drag.hs !== null && me !== null) gap.add(`slot:${me}:${drag.hs}`);
 
   return (
     <MaxCardCtx.Provider value={maxCard}>
@@ -511,7 +534,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
 
         <div class="f0-wall">
           <div class="f0-opps">
-            {order.map((s) => <Opponent key={s} v={v} seat={s} info={names[s]} hid={hid} hl={hl} nameOf={nameOf} extra={rackNodes(s)} />)}
+            {order.map((s) => <Opponent key={s} v={v} seat={s} info={names[s]} hid={hid} gap={gap} hl={hl} nameOf={nameOf} extra={rackNodes(s)} />)}
           </div>
 
           <div class="f0-play">
@@ -558,10 +581,10 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
               <div class="f0-rackframe">
                 <div class="f0-rf-head">
                   <span class={`f0-me-name ${v.phase === "play" && v.turn === me ? "turn" : ""}`}>{nameOf(me, false)} · {meView.total} total</span>
-                  <span class="f0-bigpts" data-testid="inorder"><b>{ptsNow}</b> pts this round</span>
+                  <span class="f0-bigpts" data-testid="inorder"><b>{ptsNow}</b> pts this round{bonus > 0 && <small>= {FRAME_0_SCORE} + {bonus} run bonus</small>}</span>
                 </div>
-                <div class="f0-rk-cap"><span>▲ high</span></div>
-                <Rack cards={myFrame} seat={me} size="me" pre={pre} showPts plates hid={hid} hl={hl} dim={drag && drag.hs !== null ? drag.hs : null} extra={myExtra} label="Your rack, lowest slot at the bottom, highest at the top" place={{ enabled: canPlace, onPlace: (i) => { if (clickOk()) act.current.place(i); } }} />
+                <div class="f0-rk-cap"><span>▲ high</span>{run && <span class="f0-runchip" data-testid="run-chip">Run of {run.len} · +{runBonusFor(run.len)} if you call</span>}</div>
+                <Rack cards={myFrame} seat={me} size="me" pre={pre} showPts plates hid={hid} hl={hl} gap={gap} run={run} extra={myExtra} label="Your rack, lowest slot at the bottom, highest at the top" place={{ enabled: canPlace, onPlace: (i) => { if (clickOk()) act.current.place(i); } }} />
                 <div class="f0-rk-cap"><span>▼ low</span></div>
               </div>
             ) : (
@@ -574,7 +597,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
 
         {banner !== null && <div class="f0-banner" aria-live="assertive"><div class="f0-banner-in"><b>Frame-0!</b><span>{nameOf(banner)} completed all ten frames</span></div></div>}
         {createPortal(<MaxCardCtx.Provider value={maxCard}>{topFlyers}</MaxCardCtx.Provider>, document.body)}
-        {drag && drag.hs === null && createPortal(<div ref={ghostRef} class={`f0-ghost ${drag.hd ? "snap" : ""}`} style={{ width: drag.w, height: drag.h }}><MaxCardCtx.Provider value={maxCard}><Tile key={ghostVal === null ? "b" : "f"} v={ghostVal} class={ghostVal !== null && drag.pile === "deck" && !drag.held ? "f0-flipin" : ""} /></MaxCardCtx.Provider></div>, document.body)}
+        {drag && createPortal(<div ref={ghostRef} class={`f0-ghost ${drag.hd ? "snap" : ""}`} style={{ width: drag.w, height: drag.h }}><MaxCardCtx.Provider value={maxCard}><Tile key={ghostVal === null ? "b" : "f"} v={ghostVal} class={ghostVal !== null && drag.pile === "deck" && !drag.held ? "f0-flipin" : ""} /></MaxCardCtx.Provider></div>, document.body)}
         {ctrl.kind === "online" && <Presence ctrl={ctrl as OnlineGame} />}
         {ctrl.lastError && <div class="f0-toast" role="alert">{ctrl.lastError}</div>}
         {!ctrl.connected && ctrl.kind === "online" && <div class="f0-toast warn" role="status">Reconnecting…</div>}
@@ -586,7 +609,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   );
 }
 
-function Opponent({ v, seat, info, hid, hl, nameOf, extra }: { v: PlayerView; seat: number; info?: { kind: string; connected: boolean; botLevel?: BotLevel; status?: string }; hid: Set<string>; hl: Set<string>; nameOf: (s: number, y?: boolean) => string; extra: ComponentChildren }) {
+function Opponent({ v, seat, info, hid, gap, hl, nameOf, extra }: { v: PlayerView; seat: number; info?: { kind: string; connected: boolean; botLevel?: BotLevel; status?: string }; hid: Set<string>; gap: Set<string>; hl: Set<string>; nameOf: (s: number, y?: boolean) => string; extra: ComponentChildren }) {
   const sv = v.seats[seat];
   const turn = v.phase === "play" && v.turn === seat;
   const isBot = info?.kind === "bot";
@@ -604,7 +627,7 @@ function Opponent({ v, seat, info, hid, hl, nameOf, extra }: { v: PlayerView; se
           {away && <span class="f0-badge wait">{info?.status === "disconnected" || info?.connected === false ? "offline" : "away"}</span>}
         </span>
       </div>
-      <Rack cards={sv.frame} seat={seat} size="mini" pre={revealed ? pre : 0} hid={hid} hl={hl} extra={extra} label={`${nameOf(seat, false)}'s rack`} />
+      <Rack cards={sv.frame} seat={seat} size="mini" pre={revealed ? pre : 0} hid={hid} gap={gap} hl={hl} extra={extra} label={`${nameOf(seat, false)}'s rack`} />
     </div>
   );
 }

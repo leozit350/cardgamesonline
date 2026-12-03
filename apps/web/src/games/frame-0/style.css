@@ -36,11 +36,18 @@
 .f0-tile.empty .f0-back-x { display: none; }
 .f0-well { display: block; position: relative; width: 100%; aspect-ratio: 7 / 4; }
 .f0-hid { visibility: hidden; }
-.f0-rk-c.f0-hid > .f0-tile { visibility: hidden; }
+.f0-rk-c.f0-hid > .f0-tile, .f0-rk-c.f0-gap > .f0-tile { visibility: hidden; }
+/* the slot whose card is being replaced: a faint empty outline so the gap is visible, nothing moves */
+.f0-rk-c.f0-gap { background: #4b2d15; outline: 2px dashed rgba(255, 214, 102, .5); outline-offset: -3px; }
+.f0-rack.mini .f0-rk-c.f0-gap { outline-width: 1px; outline-offset: -2px; }
 
 .f0-flyer { position: fixed; z-index: 1000; transform-origin: 0 0; pointer-events: none; will-change: transform; filter: drop-shadow(0 10px 8px rgba(0, 0, 0, .35)); perspective: 700px; }
 .f0-flyer.in { position: absolute; left: 0; top: 0; filter: none; }
 .f0-flyer.in .f0-tile { box-shadow: 0 -1px 3px rgba(0, 0, 0, .45); }
+.f0-flyer.rest, .f0-flyer.land { filter: none; }
+.f0-flyer.sh-me .f0-tile { box-shadow: 0 -1px 3px rgba(0, 0, 0, .45); }
+.f0-flyer.sh-mini .f0-tile { box-shadow: 0 -1px 2px rgba(0, 0, 0, .5); }
+.f0-flyer .f0-tile.face.ord { background: linear-gradient(180deg, #fff1c0, #d9a441); }
 .f0-flyer .f0-tile { height: 100%; aspect-ratio: auto; }
 .f0-fl-a { position: absolute; left: 0; top: 0; width: 100%; }
 .f0-fl-b { position: absolute; inset: 0; }
@@ -50,10 +57,6 @@
 @keyframes f0-appear { to { opacity: 1; } }
 .f0-ghost { position: fixed; left: 0; top: 0; z-index: 1100; pointer-events: none; filter: drop-shadow(0 12px 10px rgba(0, 0, 0, .4)); touch-action: none; }
 .f0-ghost.snap { filter: drop-shadow(0 0 10px rgba(255, 214, 102, .95)) drop-shadow(0 8px 8px rgba(0, 0, 0, .35)); }
-/* a held card hovering a slot: layered into the rack at that slot's level, lifted a little, the old card dimmed beneath */
-.f0-rk-ghost { position: absolute; left: 0; width: var(--rw); height: var(--rh); pointer-events: none; transform: translate(8px, calc(var(--step) * -.3)); border-radius: 3% / 6%; }
-.f0-rk-ghost > .f0-tile { height: 100%; aspect-ratio: auto; box-shadow: 0 0 0 3px var(--gold2), 0 -3px 12px rgba(0, 0, 0, .55); }
-.f0-rk-c.f0-dim > .f0-tile { filter: brightness(.6) saturate(.7); }
 .f0-ghost > .f0-tile { height: 100%; aspect-ratio: auto; }
 .f0-flipin { animation: f0-flipin .28s ease-out; }
 @keyframes f0-flipin { from { transform: rotateY(90deg); } to { transform: none; } }
@@ -68,6 +71,8 @@
 .f0-rk-c.target:hover { transform: translateY(calc(var(--step) * -.22)); filter: brightness(1.08); }
 .f0-dragging .f0-rk-c.target:hover { transform: none; filter: none; }
 .f0-rk-c.target:hover > .f0-tile { box-shadow: 0 0 0 3px var(--gold2), 0 -2px 10px rgba(0, 0, 0, .5); }
+/* the hover ring only on the visible strip (it used to bleed down the card's sides past the cards below) */
+.f0-rk-c.target:not([data-myslot="0"]):hover > .f0-tile { clip-path: inset(-6px -6px calc(100% - var(--step) - 1px) -6px); }
 .f0-rk-c:disabled { opacity: 1; cursor: default; }
 .f0-rk-c.target:focus-visible { outline: 3px solid var(--gold2); outline-offset: 1px; }
 .f0-rk-c.hl::after { content: ""; position: absolute; left: -3px; right: -3px; top: -3px; height: calc(var(--step) + 6px); border: 3px solid var(--gold2); border-radius: 6px; box-shadow: 0 0 14px 3px rgba(255, 214, 102, .9); pointer-events: none; animation: f0-hl 1.1s ease-out 1 both; }
@@ -256,3 +261,11 @@
 }
 .f0 .grid2 > * { min-width: 0; }
 @media (max-width: 699px) { .f0-lv { display: none; } }
+
+/* run bonus: a ribbon along the strips of your longest run (3+ consecutive numbers), and result-screen bonus line */
+.f0-rk-c.run::before { content: ""; position: absolute; left: 1px; top: 2px; width: 5px; height: calc(var(--step) - 3px); z-index: 2; background: #12c48b; box-shadow: 0 0 0 1px rgba(255,255,255,.7); border-radius: 2px; }
+.f0-rk-c.run.r1::before { top: 1px; }
+.f0-rk-c.run.r0:not(.r1)::before { height: calc(var(--step) - 2px); }
+.f0-rack.mini .f0-rk-c.run::before { left: 1px; width: 3px; }
+.f0-runchip { margin-left: auto; color: #5fe0b4; font-size: .66rem; letter-spacing: .02em; text-transform: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f0-res-bonus { margin: 0 0 6px; font-size: .82rem; font-weight: 700; color: var(--gold2); }

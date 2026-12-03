@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { SUPPORTED_PLAYER_COUNTS, botDelayMs, isPlayerCount, apply as applyAction, chooseBotAction, newGame as createGame, legalActions, nextRound as startNextRound, viewFor } from "@cgo/frame-0-engine";
+import { ANIM_MS, SUPPORTED_PLAYER_COUNTS, botDelayMs, isPlayerCount, apply as applyAction, chooseBotAction, newGame as createGame, legalActions, nextRound as startNextRound, viewFor } from "@cgo/frame-0-engine";
 import type { BotLevel, PlayerCount, Action, ApplyResult, ClientMsg, GameEvent, GameState, RoomInfo, SeatInfo, ServerMsg } from "@cgo/frame-0-engine";
 import type { Env } from "../env";
 import type { LobbySummary } from "./lobby";
@@ -80,6 +80,8 @@ export class Frame0Room extends DurableObject<Env> {
   /** What the clients are animating now; sets how long bots wait (not persisted: falls back to a default beat). */
   private lastEvents: GameEvent[] | null = null;
   private lastActorWasBot = false;
+  /** A human just arrived at a round nobody has played in yet: no bot moves before this time (the deal animation plays first). */
+  private dealHoldUntil = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -221,6 +223,7 @@ export class Frame0Room extends DurableObject<Env> {
         if (a.seat === msg.seat) return;
         if (a.seat !== null) this.makeBot(a.seat, true);
         this.seatHuman(msg.seat, a.playerId, a.name);
+        this.holdForDeal();
         this.afterSeatChange();
         return;
       }
@@ -384,6 +387,7 @@ export class Frame0Room extends DurableObject<Env> {
     ws.serializeAttachment(att);
     if (m.hostId === null && seat !== null) m.hostId = pid;
 
+    this.holdForDeal();
     this.send(ws, { t: "welcome", you: { playerId: pid, seat }, room: this.roomInfo() });
     if (this.state) this.send(ws, { t: "state", view: viewFor(this.state, seat), events: [] });
     this.broadcastRoom();
@@ -557,6 +561,12 @@ export class Frame0Room extends DurableObject<Env> {
     this.meta!.timers.push(t);
   }
 
+  /** Called when a human connects or sits: if the round has not started, give them time to watch the deal. */
+  private holdForDeal() {
+    const s = this.state;
+    if (s && s.phase === "play" && s.turnsThisRound === 0) this.dealHoldUntil = Date.now() + ANIM_MS.deal + 400;
+  }
+
   /** Recompute derived timers, persist, and (re)arm the single alarm. */
   private async commit(exclude?: WebSocket) {
     const m = this.meta;
@@ -586,6 +596,11 @@ export class Frame0Room extends DurableObject<Env> {
         else {
           const delay = botDelayMs(this.lastEvents, this.lastActorWasBot);
           this.addTimer({ kind: "bot", at: now + delay, v: s!.version });
+        }
+        // Deliberate one-off push: never let the first bot move start while a human is still watching the deal.
+        if (s && s.phase === "play" && s.turnsThisRound === 0 && this.dealHoldUntil > now) {
+          const bt = m.timers.find((t) => t.kind === "bot");
+          if (bt && bt.at < this.dealHoldUntil) bt.at = this.dealHoldUntil;
         }
       }
     } else if (!m.timers.some((t) => t.kind === "idle")) {

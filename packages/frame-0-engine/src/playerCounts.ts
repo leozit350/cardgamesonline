@@ -30,6 +30,8 @@ export const RACK_SIZE = 10;
 export const TARGET_SCORE = 500;
 /** Points for calling Frame-0. */
 export const FRAME_0_SCORE = 75;
+/** Bonus for the caller's longest run of consecutive numbers in adjacent slots (only one run counts). */
+export const RUN_BONUS: ReadonlyArray<readonly [minLength: number, points: number]> = [[6, 400], [5, 200], [4, 100], [3, 50]];
 /** Points per card of the strictly ascending prefix, for everyone who did not call Frame-0. */
 export const PREFIX_POINTS = 5;
 /** A round with no Frame-0 after this many turns ends as a stalemate. */

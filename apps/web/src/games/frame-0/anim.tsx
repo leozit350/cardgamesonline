@@ -30,16 +30,22 @@ export interface Seg {
   flip?: boolean;
   fade?: boolean;
   ease?: string;
+  /** Resting on its own slot (looks exactly like the real rack tile, no lift shadow). */
+  rest?: "me" | "mini";
+  /** Landing in a rack slot: the lift shadow fades out and the tile takes the rack tile's look. */
+  land?: "me" | "mini";
+  /** Leaving a rack slot: the lift shadow fades in. */
+  lift?: boolean;
 }
 /** One card in flight: `value` null = face down all the way; `flip` on a segment turns it face up. */
-export interface FlySpec { value: number | null; segs: Seg[]; /** hid key revealed the moment this flight lands */ reveal?: string }
+export interface FlySpec { value: number | null; segs: Seg[]; /** look of the real rack tile: in-order gold and running points */ deco?: { ord: boolean; pts?: number }; /** hid key revealed the moment this flight lands */ reveal?: string }
 export interface Flying extends FlySpec { id: number; idx: number }
 
 export const sameShape = (a: R, b: R): boolean => Math.abs(a.width / a.height - b.width / b.height) < 0.04;
 
 const EASE = "cubic-bezier(.25,.8,.25,1)";
 
-export function SegFlyer({ value, seg, onDone }: { value: number | null; seg: Seg; onDone: () => void }) {
+export function SegFlyer({ value, seg, deco, onDone }: { value: number | null; seg: Seg; deco?: FlySpec["deco"]; onDone: () => void }) {
   const outer = useRef<HTMLDivElement>(null);
   const flipEl = useRef<HTMLDivElement>(null);
   const layerA = useRef<HTMLDivElement>(null);
@@ -65,6 +71,9 @@ export function SegFlyer({ value, seg, onDone }: { value: number | null; seg: Se
     if (seg.flip && flipEl.current) {
       flipEl.current.animate([{ transform: "rotateY(180deg)" }, { transform: "rotateY(0deg)" }], { duration: seg.dur * 0.8, delay: seg.delay ?? 0, easing: "ease-in-out", fill: "both" });
     }
+    const SH = "drop-shadow(0 10px 8px rgba(0,0,0,.35))", NO = "drop-shadow(0 0 0 rgba(0,0,0,0))";
+    if (seg.land) el.animate([{ filter: SH }, { filter: SH, offset: 0.35 }, { filter: NO }], { duration: seg.dur, delay: seg.delay ?? 0, easing: "linear", fill: "both" });
+    else if (seg.lift) el.animate([{ filter: NO }, { filter: SH, offset: 0.4 }, { filter: SH }], { duration: seg.dur, delay: seg.delay ?? 0, easing: "linear", fill: "both" });
     if (seg.fade && layerA.current && layerB.current) {
       const t = { duration: seg.dur, delay: seg.delay ?? 0, fill: "both" as const };
       layerB.current.animate([{ opacity: 0 }, { opacity: 1, offset: 0.4 }, { opacity: 1 }], { ...t, easing: "linear" });
@@ -81,17 +90,18 @@ export function SegFlyer({ value, seg, onDone }: { value: number | null; seg: Se
   const style: Record<string, string | number | undefined> = { width: to.width, height: to.height, opacity: delayed ? 0 : 1, animation: delayed ? `f0-appear 1ms ${seg.delay}ms forwards` : undefined };
   if (!rack) { style.left = to.left; style.top = to.top; }
   else style.zIndex = RACK_SIZE - (seg.layer as { slot: number }).slot;
+  const dc = deco?.ord && (seg.rest || seg.land || seg.lift) ? "ord" : "";
   const aH = (from.height * to.width) / from.width;
   return (
-    <div ref={outer} class={`f0-flyer ${rack ? "in" : ""}`} style={style} aria-hidden="true">
-      {seg.fade && <div ref={layerA} class="f0-fl-a" style={{ height: aH }}><Tile v={value} /></div>}
+    <div ref={outer} class={`f0-flyer ${rack ? "in" : ""} ${seg.rest ? `rest sh-${seg.rest}` : ""} ${seg.land ? `land sh-${seg.land}` : ""}`} style={style} aria-hidden="true">
+      {seg.fade && <div ref={layerA} class="f0-fl-a" style={{ height: aH }}><Tile v={value} class={dc} pts={deco?.pts} /></div>}
       <div ref={layerB} class="f0-fl-b" style={seg.fade ? { opacity: 0 } : undefined}>
         {seg.flip && value !== null ? (
           <div ref={flipEl} class="f0-flip">
             <Tile v={value} class="f0-flip-front" />
             <Tile v={null} class="f0-flip-back" />
           </div>
-        ) : <Tile v={value} />}
+        ) : <Tile v={value} class={dc} pts={deco?.pts} />}
       </div>
     </div>
   );

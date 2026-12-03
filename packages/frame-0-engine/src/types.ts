@@ -72,6 +72,7 @@ export type GameEvent =
       reason: "frame0" | "stalemate";
       scores: number[];
       prefixLengths: number[];
+      bonus: number[]; // run bonus per seat (only the caller can have one); already included in scores
       frames: Card[][]; // all frames, revealed at round end
     }
   | { type: "gameOver"; totals: number[]; winners: number[] };
