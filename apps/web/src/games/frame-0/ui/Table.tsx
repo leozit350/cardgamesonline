@@ -629,7 +629,7 @@ function Opponent({ v, seat, info, hid, gap, hl, nameOf, extra, onLevel }: { v: 
         <span class="f0-opp-name"><span class="f0-turn-dot" aria-hidden="true" />{nameOf(seat, false)}</span>
         <span class="f0-opp-sub">
           <b>{sv.total}</b> pts{revealed && last !== undefined ? <span class="f0-gain"> (+{last})</span> : null}
-          {isBot && onLevel && info?.botLevel && <LevelSelect value={info.botLevel} label={`${nameOf(seat, false)} difficulty`} onChange={(l) => onLevel(seat, l)} />}
+          {isBot && onLevel && info?.botLevel && <LevelSelect compact value={info.botLevel} label={`${nameOf(seat, false)} difficulty`} onChange={(l) => onLevel(seat, l)} />}
           {isBot && !(onLevel && info?.botLevel) && <span class="f0-badge">bot{info?.botLevel ? <span class="f0-lv"> · {LEVEL_LABEL[info.botLevel]}</span> : null}</span>}
           {away && <span class="f0-badge wait">{info?.status === "disconnected" || info?.connected === false ? "offline" : "away"}</span>}
         </span>

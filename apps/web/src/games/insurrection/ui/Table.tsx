@@ -410,7 +410,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
                 </div>
                 <div class="ins-opp-tags">
                   {!sv.alive && <span class="ins-badge out">out</span>}
-                  {sv.alive && isBot && ctrl.setSeatLevel && info?.botLevel && <LevelSelect value={info.botLevel} label={`${nameOf(s, false)} difficulty`} onChange={(l) => ctrl.setSeatLevel!(s, l)} />}
+                  {sv.alive && isBot && ctrl.setSeatLevel && info?.botLevel && <LevelSelect compact value={info.botLevel} label={`${nameOf(s, false)} difficulty`} onChange={(l) => ctrl.setSeatLevel!(s, l)} />}
                   {sv.alive && isBot && !(ctrl.setSeatLevel && info?.botLevel) && <span class="ins-badge">bot{info?.botLevel ? <span class="ins-lv"> · {LEVEL_LABEL[info.botLevel]}</span> : null}</span>}
                   {sv.alive && away && <span class="ins-badge wait">{info?.status === "disconnected" || info?.connected === false ? "offline" : "away"}</span>}
                   {sv.alive && asked && <span class="ins-badge ask">asked</span>}

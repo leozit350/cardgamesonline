@@ -4,3 +4,5 @@
 .lvl-bots { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 2px 0 8px; }
 .lvl-bot { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; }
 .lvl-bot .lvl-select { font-size: .85rem; height: auto; padding: 2px 4px; border-radius: 8px; }
+
+@media (max-width: 699px) { .lvl-select.lvl-compact { appearance: none; -webkit-appearance: none; width: 1.7em; padding: 0; text-align: center; text-align-last: center; text-overflow: clip; background: rgba(255,255,255,.85); color: #222; border: 1px solid rgba(0,0,0,.35); } }

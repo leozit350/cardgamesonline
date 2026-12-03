@@ -832,7 +832,7 @@ function Panel({ c, seat, pos }: { c: Ctx; seat: number; pos: "me" | "opp" }) {
         <span class="grp-dot" aria-hidden="true" />
         <b class="grp-name">{c.nameOf(seat, false)}{mine ? " (you)" : ""}</b>
         {leaderBadge && <span class="grp-leader" title="Leader (holds summit 4)" aria-label="Leader"><FlagIcon /></span>}
-        {isBot && c.onLevel && info?.botLevel && <LevelSelect value={info.botLevel} label={`${c.nameOf(seat, false)} difficulty`} onChange={(l) => c.onLevel!(seat, l)} />}
+        {isBot && c.onLevel && info?.botLevel && <LevelSelect compact value={info.botLevel} label={`${c.nameOf(seat, false)} difficulty`} onChange={(l) => c.onLevel!(seat, l)} />}
         {isBot && !(c.onLevel && info?.botLevel) && <span class="grp-badge">bot{info?.botLevel ? <span class="grp-lv"> · {cap(info.botLevel)}</span> : null}</span>}
         {away && <span class="grp-badge wait">{info?.status === "disconnected" || info?.connected === false ? "offline" : "away"}</span>}
         {v.phase === "signal" && v.signal?.step === "pass" && sv.picked && <span class="grp-badge ok">chose</span>}

@@ -530,7 +530,7 @@ function OppTile({ v, seat, info, hid, lag, nameOf, tr, elig, dim, picked, dropO
         <span class="bc-ohand" data-testid={`handcount-${seat}`} aria-label={`${n} cards in hand`}><CardBack class="bc-mini-back" data-k={`oh:${seat}`} /><b>{n}</b></span>
       </div>
       <div class="bc-opp-tags">
-        {isBot && onLevel && info?.botLevel && <LevelSelect value={info.botLevel} label={`${nameOf(seat, false)} difficulty`} onChange={(l) => onLevel(seat, l)} />}
+        {isBot && onLevel && info?.botLevel && <LevelSelect compact value={info.botLevel} label={`${nameOf(seat, false)} difficulty`} onChange={(l) => onLevel(seat, l)} />}
         {isBot && !(onLevel && info?.botLevel) && <span class="bc-badge">bot{info?.botLevel ? <span class="bc-lv"> · {LEVEL_LABEL[info.botLevel]}</span> : null}</span>}
         {away && <span class="bc-badge wait">{info?.status === "disconnected" || info?.connected === false ? "offline" : "away"}</span>}
         {tr && tr.receiver === seat && <span class="bc-badge recv">{tr.peeked ? "peeked" : "has it"}</span>}
