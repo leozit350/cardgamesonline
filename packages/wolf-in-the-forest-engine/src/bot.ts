@@ -22,7 +22,7 @@ import { chooseInhumanAction } from "./inhuman";
 export type BotLevel = "easy" | "normal" | "hard" | "inhuman";
 
 /** Budgets (ms) the web client gives the strong bots when it computes them for a room (or solo). */
-export const CLIENT_BOT_BUDGET_MS = { hard: 30, inhuman: 2000 } as const;
+export const CLIENT_BOT_BUDGET_MS = { hard: 30, inhuman: 1500 } as const;
 
 export interface BotOptions {
   /** Wall-clock budget for the hard bot (ms). Default 30. */
