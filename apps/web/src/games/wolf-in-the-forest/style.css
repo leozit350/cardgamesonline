@@ -1,4 +1,4 @@
-/* The Wolf in the Forest: a moonlit pine forest. Everything is scoped under .wf / prefixed wf- so it never touches other games. */
+/* The Wolf in the Woods: a moonlit pine forest. Everything is scoped under .wf / prefixed wf- so it never touches other games. */
 .wf {
   --accent: #3f8f6a; --accent-ink: #fff; --gold: #f2b43a;
   --bg1: #e9efe6; --bg2: #cfdccf; --pl: rgba(255, 255, 255, .62); --pl-line: rgba(30, 70, 50, .2); --well: rgba(20, 60, 40, .08);

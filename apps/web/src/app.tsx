@@ -9,7 +9,10 @@ const SITE = "Card Games Online";
 /** Old (pre-hub) links: #/room/CODE and #/solo?... now live under the Pick & Play game. */
 function canonical(hash: string): string {
   const m = hash.match(/^#\/(room|solo)(\/[^?]*)?(\?.*)?$/);
-  return m ? `#/pick-and-play/${m[1]}${m[2] ?? ""}${m[3] ?? ""}` : hash || "#/";
+  if (m) return `#/pick-and-play/${m[1]}${m[2] ?? ""}${m[3] ?? ""}`;
+  // The Wolf in the Woods was briefly published as "wolf-in-the-forest".
+  if (hash.startsWith("#/wolf-in-the-forest")) return "#/wolf-in-the-woods" + hash.slice("#/wolf-in-the-forest".length);
+  return hash || "#/";
 }
 
 function useHash(): string {

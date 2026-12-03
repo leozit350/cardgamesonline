@@ -1,4 +1,4 @@
-// The Wolf in the Forest smoke test against a running `wrangler dev` (default http://localhost:8787).
+// The Wolf in the Woods smoke test against a running `wrangler dev` (default http://localhost:8787).
 // Creates a private 2-player room, connects a human who plays with the engine's bot,
 // checks that the server bot moves, a round finishes, stats/quick play work.
 import { execFileSync } from "node:child_process";

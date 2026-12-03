@@ -1,4 +1,4 @@
-// WebSocket protocol between the web client and the Wolf in the Forest Room Durable Object.
+// WebSocket protocol between the web client and the Wolf in the Woods Room Durable Object.
 // All messages are JSON. Client -> server: ClientMsg. Server -> client: ServerMsg.
 
 import type { Action, GameEvent, PlayerView } from "./types";

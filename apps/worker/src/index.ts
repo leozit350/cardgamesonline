@@ -22,7 +22,7 @@
 //   (BazaarRoom / BazaarLobby DOs).
 // Routes for Prediction (2-6 players, see packages/prediction-engine/src/protocol.ts), same shapes under /api/prediction/
 //   (PredictionRoom / PredictionLobby DOs).
-// Routes for The Wolf in the Forest (2 players only, see packages/wolf-in-the-forest-engine/src/protocol.ts), same shapes under
+// Routes for The Wolf in the Woods (2 players only, see packages/wolf-in-the-forest-engine/src/protocol.ts), same shapes under
 //   /api/wolf-in-the-forest/ (WolfRoom / WolfLobby DOs).
 // Routes for The Group (3-5 players, cooperative; see packages/the-group-engine/src/protocol.ts), same shapes under
 //   /api/the-group/ (GroupRoom / GroupLobby DOs); rooms and fresh quickplay bodies also take optional
@@ -360,7 +360,7 @@ export default {
         return json(info, 200, cors);
       }
 
-      // ---- The Wolf in the Forest ----
+      // ---- The Wolf in the Woods ----
       if (path === "/api/wolf-in-the-forest/quickplay" && req.method === "POST") {
         const body = await readBody(req);
         if (!validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);

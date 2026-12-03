@@ -82,7 +82,7 @@ bots, bot difficulty in private rooms and solo mode.
 > The Group is an unofficial fan recreation of the rules of the card game **The Crew: Mission Deep
 > Sea** (Thomas Sing, KOSMOS). It is not affiliated with or endorsed by its publisher. All art,
 > names and visual design are original.
-### The Wolf in the Forest (2 players)
+### The Wolf in the Woods (2 players)
 
 A trick-taking duel with 33 cards (three suits, ranks 1-11). Each round both players get 13
 cards and the next card is the decree: its suit is trump. Follow suit if you can; the highest
@@ -96,7 +96,7 @@ a card onto the decree (Magpie) or the draw pile (Mole). Every deal, play, swap,
 collection is animated. Online rooms (public or private), quick play with bots (a bot takes over
 for an absent player), bot difficulty choice in private rooms and solo mode.
 
-> The Wolf in the Forest is an unofficial fan recreation of the rules of the card game **The Fox
+> The Wolf in the Woods is an unofficial fan recreation of the rules of the card game **The Fox
 > in the Forest** (designed by Joshua Buergel, published by Foxtrot Games / Renegade Game
 > Studios). It is not affiliated with or endorsed by its publisher. All art, names and visual
 > design are original.

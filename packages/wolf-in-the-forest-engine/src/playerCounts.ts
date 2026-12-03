@@ -1,4 +1,4 @@
-// Everything that depends on the number of players lives here. The Wolf in the Forest is strictly a
+// Everything that depends on the number of players lives here. The Wolf in the Woods is strictly a
 // two-player game; the table keeps the same shape as the other engines so a future variant only has
 // to extend `PlayerCount` and add an entry to PLAYER_COUNT_RULES.
 

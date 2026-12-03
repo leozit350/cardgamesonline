@@ -1,4 +1,4 @@
-// Wolf in the Forest bots. They see only a PlayerView (never full state).
+// Wolf in the Woods bots. They see only a PlayerView (never full state).
 //
 // normal: every legal action is scored by a position estimate. The estimate takes the trick
 //   outcome (known when following, a win chance when leading), guesses how many of the remaining

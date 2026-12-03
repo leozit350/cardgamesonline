@@ -245,7 +245,7 @@ Bot design guidance:
   with `turnsThisRound === 0` by `ANIM_MS.deal` after a human joins.
 - `apps/worker/scripts/smoke-bazaar.mjs` is the smoke test (`BASE` env var).
 
-### The Wolf in the Forest
+### The Wolf in the Woods
 
 - Engine `packages/wolf-in-the-forest-engine` (`@cgo/wolf-in-the-forest-engine`): 2 players only
   (`playerCounts.ts`), 33 cards (suits pine/moon/ember x 1-11), 13 each, decree card = trump,

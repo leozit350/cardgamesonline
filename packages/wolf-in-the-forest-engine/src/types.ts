@@ -1,4 +1,4 @@
-// Shared contracts for The Wolf in the Forest. Engine, worker and web all build against these types.
+// Shared contracts for The Wolf in the Woods. Engine, worker and web all build against these types.
 
 import type { PlayerCount, SUITS } from "./playerCounts";
 

@@ -87,7 +87,7 @@ export function Card({ c, class: cls, ...rest }: { c: CardData | null; class?: s
 
 export function Logo({ height = 28 }: { height?: number }) {
   return (
-    <span class="wf-logo" style={{ fontSize: height * 0.58 }} aria-label="The Wolf in the Forest">
+    <span class="wf-logo" style={{ fontSize: height * 0.58 }} aria-label="The Wolf in the Woods">
       <svg viewBox="0 0 44 32" height={height} aria-hidden="true">
         <path d="M2 30 L8 14 L14 20 L22 6 L30 20 L36 14 L42 30 Z" fill="#14623a" />
         <path d="M2 30 L10 30 L6 20 Z M34 30 L42 30 L38 20 Z" fill="#0d3f25" />
@@ -95,7 +95,7 @@ export function Logo({ height = 28 }: { height?: number }) {
         <circle cx="19" cy="20" r="1.5" fill="#f3a712" /><circle cx="25" cy="20" r="1.5" fill="#f3a712" />
         <path d="M22 22 L20.5 24.5 H23.5 Z" fill="#2a2f3f" />
       </svg>
-      <span>The Wolf in the Forest</span>
+      <span>The Wolf in the Woods</span>
     </span>
   );
 }

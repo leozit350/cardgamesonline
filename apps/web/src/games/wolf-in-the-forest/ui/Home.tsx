@@ -95,7 +95,7 @@ export function Home() {
         <button class="btn ghost" onClick={() => setHow(!how)} aria-expanded={how}>{how ? "Hide rules" : "How to play"}</button>
         {how && <section class="card-panel"><HowTo /></section>}
         <footer class="foot">
-          <p>The Wolf in the Forest is an unofficial fan recreation of the rules of the card game The Fox in the Forest (Joshua Buergel, Foxtrot Games / Renegade Game Studios). Not affiliated with or endorsed by its publisher. All art is original.</p>
+          <p>The Wolf in the Woods is an unofficial fan recreation of the rules of the card game The Fox in the Forest (Joshua Buergel, Foxtrot Games / Renegade Game Studios). Not affiliated with or endorsed by its publisher. All art is original.</p>
           <p>AI coding tools were used extensively in building this project.</p>
           <p><a class="gh-link" href="https://github.com/leozit350/cardgamesonline" target="_blank" rel="noopener noreferrer">Source code on GitHub</a></p>
         </footer>
