@@ -30,12 +30,17 @@ async function get(path) {
 
 const seen = { botEvents: new Set(), roundEnd: false, humanTurns: 0, errors: [] };
 
-function client(code, name, playerId = rid()) {
+function client(code, name, playerId = rid(), canBot = false, botLevel = null) {
   const c = { playerId, name, seat: null, view: null, welcome: null, lastSent: -1, ws: new WebSocket(`${WS}/api/prediction/rooms/${code}/ws`) };
-  c.ws.addEventListener("open", () => c.ws.send(JSON.stringify({ t: "hello", playerId, name })));
+  c.ws.addEventListener("open", () => c.ws.send(JSON.stringify({ t: "hello", playerId, name, ...(canBot ? { canBot: true } : {}) })));
   c.ws.addEventListener("message", (ev) => {
     const m = JSON.parse(ev.data);
-    if (m.t === "welcome") { c.welcome = m; c.seat = m.you.seat; }
+    if (m.t === "botTurn") {
+      c.botTurns = (c.botTurns ?? 0) + 1;
+      if (c.botTurns === 1) c.firstBotTurnAt = Date.now();
+      const act = chooseBotAction(m.view, m.level, Math.random, { budgetMs: 20 });
+      setTimeout(() => send(c, { t: "botAction", seat: m.seat, action: act, version: m.view.version }), m.delayMs);
+    } else if (m.t === "welcome") { c.welcome = m; c.seat = m.you.seat; }
     else if (m.t === "error") { seen.errors.push(m); console.log(name, "error", m.code, m.message); }
     else if (m.t === "state") {
       c.view = m.view;
@@ -81,6 +86,31 @@ for (let i = 0; i < 400 && !(seen.roundEnd && seen.botEvents.size > 0); i++) awa
 console.log("bot events seen:", [...seen.botEvents], "human turns:", seen.humanTurns, "round finished:", seen.roundEnd);
 const playOk = seen.roundEnd && seen.botEvents.size > 0 && seen.errors.length === 0;
 
+// 1b. delegated bots: hard + inhuman bots are computed by a canBot client; without one the server falls back (slowly) to normal.
+async function delegated(level, canBot) {
+  const id = rid();
+  const cr = await post("/rooms", { playerId: id, isPublic: false, numPlayers: 2, botLevel: level === "inhuman" ? "hard" : level }); // the HTTP create route may not know "inhuman": switch via config
+  if (cr.status !== 200) return { ok: false, why: "create " + cr.status };
+  const cl = client(cr.body.code, "Dee", id, canBot);
+  await sleep(500);
+  send(cl, { t: "config", botLevel: level });
+  send(cl, { t: "start" });
+  const t0 = Date.now();
+  let rounds = 0;
+  // wait for the bot to play at least 6 moves
+  while (Date.now() - t0 < 60000 && !((cl.view?.trickNo ?? 0) >= 3 || (cl.view?.round ?? 0) >= 1)) await sleep(300);
+  const progressed = (cl.view?.trickNo ?? 0) >= 3 || (cl.view?.round ?? 0) >= 1;
+  const elapsed = Date.now() - t0;
+  cl.ws.close();
+  return { ok: progressed && (!canBot || (cl.botTurns ?? 0) > 0), botTurns: cl.botTurns ?? 0, elapsed };
+}
+const dHard = await delegated("hard", true);
+const dInh = await delegated("inhuman", true);
+const dNone = await delegated("hard", false);
+console.log("delegated", JSON.stringify({ dHard, dInh, dNone }));
+const delOk = dHard.ok && dInh.ok && dNone.ok && dNone.botTurns === 0;
+seen.errors = [];
+
 // 2. stats & lobby
 const stats = await (await fetch(BASE + "/api/stats")).json();
 const statsOk = ["pick-and-play", "frame-0", "prediction"].every((k) => stats.games?.[k] && typeof stats.games[k].joinable === "number" && typeof stats.games[k].playersOnline === "number");
@@ -109,7 +139,7 @@ const joinOk = qp.status === 200 && B.seat !== null && C.seat !== null;
 console.log("quickplay joined", qp.body.code, "seats", B.seat, C.seat, joinOk ? "ok" : "BAD");
 
 A.ws.close(); B.ws.close(); C.ws.close();
-const ok = lobbyOk && staleOk && playOk && statsOk && lobOk && freshOk && badOk && joinOk;
-console.log({ lobbyOk, staleOk, playOk, statsOk, lobOk, freshOk, badOk, joinOk });
+const ok = delOk && lobbyOk && staleOk && playOk && statsOk && lobOk && freshOk && badOk && joinOk;
+console.log({ delOk, lobbyOk, staleOk, playOk, statsOk, lobOk, freshOk, badOk, joinOk });
 console.log(ok ? "SMOKE OK" : "SMOKE FAILED");
 process.exit(ok ? 0 : 1);

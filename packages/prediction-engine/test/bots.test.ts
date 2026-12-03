@@ -12,7 +12,7 @@ interface Result {
   worstMs: number;
 }
 
-function playGame(n: PlayerCount, seed: number, levels: BotLevel[], budgetMs?: number): Result {
+function playGame(n: PlayerCount, seed: number, levels: BotLevel[], budgetMs?: number, hardMs?: number): Result {
   let { state } = newGame({ numPlayers: n, seed });
   const rng = mulberry32(seed * 7 + 1);
   let moves = 0;
@@ -25,7 +25,7 @@ function playGame(n: PlayerCount, seed: number, levels: BotLevel[], budgetMs?: n
     }
     const seat = state.turn;
     const t0 = performance.now();
-    const action = chooseBotAction(viewFor(state, seat), levels[seat], rng, { budgetMs });
+    const action = chooseBotAction(viewFor(state, seat), levels[seat], rng, { budgetMs: levels[seat] === "hard" && hardMs !== undefined ? hardMs : budgetMs });
     worst = Math.max(worst, performance.now() - t0);
     if (!isLegal(state, seat, action)) throw new Error(`illegal bot action ${JSON.stringify(action)}`);
     state = apply(state, seat, action).state;
@@ -129,7 +129,7 @@ describe("bots", () => {
         const nInh = n === 2 ? 1 : Math.floor(n / 2);
         const rot = g % n;
         const levels: BotLevel[] = Array.from({ length: n }, (_, i) => (((i + rot) % n) < nInh ? "inhuman" : "hard"));
-        const r = playGame(n, 1000 + g, levels, budget);
+        const r = playGame(n, 1000 + g + Number(process.env.INH_G0 ?? 0), levels, budget, 25); // hard gets the budget it really has in the browser (25 ms)
         levels.forEach((l, i) => {
           const win = r.winners.includes(i) ? 1 / r.winners.length : 0;
           if (l === "inhuman") (si += r.scores[i]), ci++, (wi += win);

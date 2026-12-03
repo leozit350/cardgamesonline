@@ -12,7 +12,7 @@
 import type { Action, PlayerView } from "./types";
 import { DRIFTER, ECHO, NUM_SUITS, TITAN, WISP, DECK_SIZE, bonusFor } from "./playerCounts";
 import { legalPlays } from "./game";
-import { inhumanAction } from "./inhuman";
+import { CLIENT_BOT_BUDGET_MS, inhumanAction } from "./inhuman";
 import { betValueOf, isSpecial, leadSuitOf, playableCards, rankOf, suitOf, trickPowers } from "./rules";
 
 export type BotLevel = "easy" | "normal" | "hard" | "inhuman";
@@ -516,7 +516,8 @@ function hardPlay(view: PlayerView, ctx: Ctx, cands: PlayCand[], rng: Rng, budge
 }
 
 function hardBet(view: PlayerView, ctx: Ctx, cands: BetCand[], rng: Rng, budgetMs: number): Action {
-  const top = cands.slice(0, 4);
+  const big = budgetMs > 100;
+  const top = cands.slice(0, big ? 7 : 4);
   // roll out a whole round for each shortlisted set-aside combination; the opponents' hands are sampled
   const counter = { moves: 0 };
   const cap = budgetMs * MOVES_PER_MS;
@@ -525,7 +526,7 @@ function hardBet(view: PlayerView, ctx: Ctx, cands: BetCand[], rng: Rng, budgetM
   let worlds = 0;
   const n = ctx.n;
   const handSize = ctx.hand.length;
-  while (worlds < 3 || (counter.moves < cap && now() - t0 < budgetMs && worlds < 300)) {
+  while (worlds < 3 || (counter.moves < cap && now() - t0 < budgetMs && worlds < (big ? 1500 : 300))) {
     const pool = ctx.unseen.slice();
     shuffleInPlace(pool, rng);
     const opp: number[][] = [];
@@ -573,14 +574,14 @@ function hardBet(view: PlayerView, ctx: Ctx, cands: BetCand[], rng: Rng, budgetM
 
 export function chooseBotAction(view: PlayerView, level: BotLevel, rng: Rng = Math.random, opts: BotOptions = {}): Action {
   if (view.viewer === null) throw new Error("bots need a seat");
-  if (level === "inhuman") return inhumanAction(view, rng, opts);
+  if (level === "inhuman" && view.phase !== "bet") return inhumanAction(view, rng, opts);
   const ctx = buildCtx(view);
-  const budget = opts.budgetMs ?? 25;
+  const budget = opts.budgetMs ?? (level === "inhuman" ? CLIENT_BOT_BUDGET_MS.inhuman : 25);
   if (view.phase === "bet") {
     const noise = level === "easy" ? (rng() + rng() + rng() - 1.5) * 2.6 : 0;
     const cands = betCandidates(view, ctx, noise);
     if (level === "easy" && rng() < 0.12) return { type: "bet", cards: cands[Math.floor(rng() * Math.min(cands.length, 40))].cards };
-    if (level === "hard") return hardBet(view, ctx, cands, rng, budget);
+    if (level === "hard" || level === "inhuman") return hardBet(view, ctx, cands, rng, budget);
     return { type: "bet", cards: cands[0].cards };
   }
   const cands = normalDecision(view, ctx, rng, level === "easy" ? 4 : 0);

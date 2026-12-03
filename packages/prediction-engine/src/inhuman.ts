@@ -1,4 +1,6 @@
-// Prediction "inhuman" bot. Honest (sees only a PlayerView) but searches far harder than "hard":
+// Prediction "inhuman" bot. Honest (sees only a PlayerView) but searches far harder than "hard".
+// Card play is decided here; the set-aside (bet) phase reuses hard's round simulation with 7 candidates and
+// up to 1500 sampled deals (see bot.ts hardBet). Play:
 //  - hidden cards are sampled consistent with everything public: shown voids, hand sizes, the fact
 //    that special cards can never be set aside, and (Metropolis refinement) how well an opponent's
 //    hand fits the open bet they announced;
@@ -11,7 +13,7 @@
 import type { Action, PlayerView } from "./types";
 import { ECHO, NUM_SUITS, bonusFor, type PlayerCount } from "./playerCounts";
 import { isSpecial, suitOf } from "./rules";
-import { chooseBotAction, betCandidates, buildCtx, normalDecision, now, quickPot, rollout, shuffleInPlace, type BotOptions, type Ctx, type Rng, type World } from "./bot";
+import { buildCtx, normalDecision, now, quickPot, rollout, shuffleInPlace, type BotOptions, type Ctx, type Rng, type World } from "./bot";
 
 /** Wall-clock budget (ms) the browser gives a delegated / solo bot decision. */
 export const CLIENT_BOT_BUDGET_MS = { hard: 25, inhuman: 900 } as const;
@@ -22,6 +24,7 @@ const WORK_PER_MS = 700;
 /** Calibrated: expected tricks of a remaining hand = K * sum of quickPot, by player count. */
 const K_EST: Record<number, number> = { 2: 1.9, 3: 1.3, 4: 1.05, 5: 0.85, 6: 0.77 };
 const BET_SD = 2;
+const U_MODE = Number((globalThis as any).process?.env?.INH_U ?? 1);
 
 interface Sample {
   hands: number[][];
@@ -142,48 +145,17 @@ function sample(view: PlayerView, ctx: Ctx, rnd: Rng, swaps: number): Sample | n
   return { hands, rest };
 }
 
-/** Bet an opponent who has not bet yet would make with this full hand (mirrors the normal bot's rule). Returns the cards set aside. */
-function modelBet(hand: readonly number[], trump: number, n: number, k: number): number[] {
-  const suitedAll = hand.filter((c) => !isSpecial(c));
-  let total = 0;
-  const pots = new Map<number, number>();
-  for (const c of hand) {
-    const p = quickPot(c, trump) * K_EST[n];
-    pots.set(c, p);
-    total += p;
-  }
-  // keep the search small: the weakest 9 suited cards plus the 3 strongest are the plausible set-asides
-  const byPot = suitedAll.slice().sort((a, b) => (pots.get(a) as number) - (pots.get(b) as number));
-  const pool = byPot.length > 11 ? [...byPot.slice(0, 8), ...byPot.slice(-3)] : byPot;
-  let best: number[] = pool.slice(0, k);
-  let bs = -1e9;
-  const cur: number[] = [];
-  const rec = (start: number, value: number, removed: number) => {
-    if (cur.length === k) {
-      const est = total - removed;
-      const sc = -Math.abs(value - est) - 0.04 * removed;
-      if (sc > bs) {
-        bs = sc;
-        best = cur.slice();
-      }
-      return;
-    }
-    for (let i = start; i <= pool.length - (k - cur.length); i++) {
-      cur.push(pool[i]);
-      rec(i + 1, value + suitOf(pool[i]), removed + (pots.get(pool[i]) as number));
-      cur.pop();
-    }
-  };
-  rec(0, 0, 0);
-  return best;
-}
-
 function sigmoid(x: number): number {
   return 1 / (1 + Math.exp(-x));
 }
 
 /** Utility of a finished simulated round for `me`: own points early, the game result late. */
 function utility(view: PlayerView, w: World, me: number, bonus: number): number {
+  if (U_MODE === 0) {
+    let u = w.forfeit[me] ? 0 : w.won[me] + (w.won[me] === w.bets[me] ? bonus : 0);
+    for (let j = 0; j < w.n; j++) if (j !== me && view.seats[j].bet !== null && w.won[j] === w.bets[j]) u -= 0.15 * bonus;
+    return u;
+  }
   const n = w.n;
   const left = view.rounds - view.round - 1; // rounds after this one
   const score = new Array<number>(n);
@@ -291,67 +263,11 @@ function inhumanPlay(view: PlayerView, ctx: Ctx, rng: Rng, budgetMs: number): Ac
   return top[best].action;
 }
 
-function inhumanBet(view: PlayerView, ctx: Ctx, rng: Rng, budgetMs: number): Action {
-  const cands = betCandidates(view, ctx, 0);
-  const top = cands.slice(0, 10);
-  const n = ctx.n;
-  const k = view.betCount;
-  const acc: Acc = { sum: new Array(top.length).fill(0), sq: new Array(top.length).fill(0), count: 0 };
-  const counter = { moves: 0 };
-  const cap = budgetMs * WORK_PER_MS;
-  const t0 = now();
-  const bonus = bonusFor(n as PlayerCount);
-  const first = (view.dealer + 1) % n;
-  while (acc.count < 4 || (counter.moves < cap && now() - t0 < budgetMs && acc.count < 1500)) {
-    const sm = sample(view, ctx, rng, 0);
-    if (!sm) break;
-    // opponents who have not bet yet set aside cards per the bot model; the rest already did
-    const base: number[][] = sm.hands.map((h, j) => {
-      if (j === ctx.seat) return h;
-      if (view.seats[j].betDone) return h;
-      const drop = modelBet(h, ctx.trump, n, k);
-      return h.filter((c) => !drop.includes(c));
-    });
-    for (let c = 0; c < top.length; c++) {
-      const hands = base.map((h, j) => (j === ctx.seat ? ctx.hand.filter((x) => !top[c].cards.includes(x)) : h));
-      const bets = hands.map((h, j) => {
-        if (j === ctx.seat) return top[c].value;
-        const b = view.seats[j].bet;
-        if (b !== null) return b;
-        // value of the cards that opponent set aside in this world
-        if (!view.seats[j].betDone) {
-          const full = sm.hands[j];
-          const drop = full.filter((x) => !h.includes(x));
-          return drop.reduce((s, x) => s + suitOf(x), 0);
-        }
-        return Math.round(handEst(h, ctx.trump, n));
-      });
-      const w: World = { n, trump: view.trump, hands, won: new Array(n).fill(0), bets, forfeit: new Array(n).fill(false), plays: [], leadSuit: null, leader: first, tricksLeft: view.tricksTotal, turn: first };
-      rollout(w, null, counter);
-      const u = utility(view, w, ctx.seat, bonus);
-      acc.sum[c] += u;
-      acc.sq[c] += u * u;
-    }
-    acc.count++;
-    if (acc.count % 8 === 0 && decided(acc, 40)) break;
-  }
-  let best = 0;
-  let bv = -1e9;
-  for (let c = 0; c < top.length; c++) {
-    const v = acc.sum[c] / Math.max(1, acc.count) + 0.1 * top[c].score;
-    if (v > bv) (bv = v), (best = c);
-  }
-  return { type: "bet", cards: top[best].cards };
-}
-
 export function inhumanAction(view: PlayerView, rng: Rng = Math.random, opts: BotOptions = {}): Action {
   if (view.viewer === null) throw new Error("bots need a seat");
   const ctx = buildCtx(view);
   const budget = opts.budgetMs ?? CLIENT_BOT_BUDGET_MS.inhuman;
-  const mode = (globalThis as any).process?.env?.INH_MODE;
-  if (mode === "bet" && view.phase !== "bet") return chooseBotAction(view, "hard", rng, { budgetMs: 25 });
-  if (mode === "play" && view.phase === "bet") return chooseBotAction(view, "hard", rng, { budgetMs: 25 });
-  return view.phase === "bet" ? inhumanBet(view, ctx, rng, budget) : inhumanPlay(view, ctx, rng, budget);
+  return inhumanPlay(view, ctx, rng, budget);
 }
 
 void ECHO;
