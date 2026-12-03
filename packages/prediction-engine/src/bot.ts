@@ -12,26 +12,27 @@
 import type { Action, PlayerView } from "./types";
 import { DRIFTER, ECHO, NUM_SUITS, TITAN, WISP, DECK_SIZE, bonusFor } from "./playerCounts";
 import { legalPlays } from "./game";
+import { CLIENT_BOT_BUDGET_MS, inhumanAction } from "./inhuman";
 import { betValueOf, isSpecial, leadSuitOf, playableCards, rankOf, suitOf, trickPowers } from "./rules";
 
-export type BotLevel = "easy" | "normal" | "hard";
+export type BotLevel = "easy" | "normal" | "hard" | "inhuman";
 
 declare const performance: { now(): number } | undefined;
 
 /** Tuning knobs (found by self-play). */
 const BET_SCALE: Record<number, number> = { 2: 3, 3: 4.5, 4: 4.2, 5: 4, 6: 3.5 };
-const TUNE = { willing: 0.85, helpOpp: 0.35, wasteK: 0.5, dumpK: 0.35, shiftK: 0.3, mc: 0.15 };
+export const TUNE = { willing: 0.85, helpOpp: 0.35, wasteK: 0.5, dumpK: 0.35, shiftK: 0.3, mc: 0.15 };
 /** Simulated plays per millisecond the move cap assumes (Workers freeze the clock while computing). */
-const MOVES_PER_MS = 200;
+export const MOVES_PER_MS = 200;
 
-type Rng = () => number;
+export type Rng = () => number;
 export interface BotOptions {
   budgetMs?: number;
 }
 
 // ---------- context ----------
 
-interface Ctx {
+export interface Ctx {
   seat: number;
   n: number;
   trump: number;
@@ -50,7 +51,7 @@ interface Ctx {
   leadSuit: number | null;
 }
 
-function buildCtx(view: PlayerView): Ctx {
+export function buildCtx(view: PlayerView): Ctx {
   const seat = view.viewer as number;
   const me = view.seats[seat];
   const hand = me.hand ?? [];
@@ -99,7 +100,7 @@ function buildCtx(view: PlayerView): Ctx {
 }
 
 /** Power of an unplayed card if it were played in a trick led in suit L (no Echo). */
-function powerIn(c: number, L: number, trump: number): number {
+export function powerIn(c: number, L: number, trump: number): number {
   if (c === TITAN) return 1015;
   if (c === DRIFTER) return 15;
   if (c === WISP) return L === trump ? 1000 : 0;
@@ -178,14 +179,14 @@ function combosOf(items: readonly number[], k: number): number[][] {
   return out;
 }
 
-interface BetCand {
+export interface BetCand {
   cards: number[];
   value: number;
   est: number; // estimated tricks with the rest of the hand
   score: number;
 }
 
-function betCandidates(view: PlayerView, ctx: Ctx, noise: number): BetCand[] {
+export function betCandidates(view: PlayerView, ctx: Ctx, noise: number): BetCand[] {
   const pot = new Map<number, number>();
   let total = 0;
   for (const c of ctx.hand) {
@@ -217,12 +218,12 @@ function betCandidates(view: PlayerView, ctx: Ctx, noise: number): BetCand[] {
 
 // ---------- play ----------
 
-interface PlayCand {
+export interface PlayCand {
   action: Action;
   util: number;
 }
 
-function normalDecision(view: PlayerView, ctx: Ctx, rng: Rng, noise: number): PlayCand[] {
+export function normalDecision(view: PlayerView, ctx: Ctx, rng: Rng, noise: number): PlayCand[] {
   const trick = view.trick!;
   const leading = trick.plays.length === 0;
   const hand = ctx.hand;
@@ -299,7 +300,7 @@ function normalDecision(view: PlayerView, ctx: Ctx, rng: Rng, noise: number): Pl
 // ---------- rollouts (hard) ----------
 
 /** Cheap static card value used by the rollout policy. */
-function quickPot(c: number, trump: number): number {
+export function quickPot(c: number, trump: number): number {
   if (c === TITAN) return 0.97;
   if (c === DRIFTER) return 0.6;
   if (c === ECHO) return 0.3;
@@ -309,7 +310,7 @@ function quickPot(c: number, trump: number): number {
   return 0.5 * Math.pow(Math.max(0, r - 7) / 7, 1.5);
 }
 
-interface World {
+export interface World {
   n: number;
   trump: number;
   hands: number[][];
@@ -323,7 +324,7 @@ interface World {
   turn: number;
 }
 
-function fastPlay(w: World, seat: number): { card: number; suit?: number } {
+export function fastPlay(w: World, seat: number): { card: number; suit?: number } {
   const hand = w.hands[seat];
   const need = w.bets[seat] - w.won[seat];
   const leading = w.plays.length === 0;
@@ -372,7 +373,7 @@ function fastPlay(w: World, seat: number): { card: number; suit?: number } {
 }
 
 /** Plays the world to the end of the round; returns tricks won per seat. */
-function rollout(w: World, first: { card: number; suit?: number } | null, counter: { moves: number }): number[] {
+export function rollout(w: World, first: { card: number; suit?: number } | null, counter: { moves: number }): number[] {
   const n = w.n;
   let pending = first;
   let guard = 0;
@@ -413,7 +414,7 @@ function rollout(w: World, first: { card: number; suit?: number } | null, counte
   return w.won;
 }
 
-function shuffleInPlace<T>(a: T[], rnd: Rng): void {
+export function shuffleInPlace<T>(a: T[], rnd: Rng): void {
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(rnd() * (i + 1));
     const t = a[i];
@@ -474,12 +475,12 @@ function makeWorld(view: PlayerView, ctx: Ctx, hands: number[][]): World {
   return { n, trump: view.trump, hands: hands.map((h) => h.slice()), won: view.seats.map((s) => s.tricksWon), bets, forfeit, plays: played, leadSuit: trick.leadSuit, leader: trick.leader, tricksLeft: view.tricksTotal - view.trickNo, turn: t };
 }
 
-function roundScore(w: World, seat: number, bonus: number): number {
+export function roundScore(w: World, seat: number, bonus: number): number {
   const t = w.won[seat];
   return w.forfeit[seat] ? 0 : t + (t === w.bets[seat] ? bonus : 0);
 }
 
-function now(): number {
+export function now(): number {
   return typeof performance !== "undefined" && performance ? performance.now() : 0;
 }
 
@@ -515,7 +516,8 @@ function hardPlay(view: PlayerView, ctx: Ctx, cands: PlayCand[], rng: Rng, budge
 }
 
 function hardBet(view: PlayerView, ctx: Ctx, cands: BetCand[], rng: Rng, budgetMs: number): Action {
-  const top = cands.slice(0, 4);
+  const big = budgetMs > 50 && ctx.n > 2;
+  const top = cands.slice(0, big ? 7 : 4);
   // roll out a whole round for each shortlisted set-aside combination; the opponents' hands are sampled
   const counter = { moves: 0 };
   const cap = budgetMs * MOVES_PER_MS;
@@ -524,7 +526,7 @@ function hardBet(view: PlayerView, ctx: Ctx, cands: BetCand[], rng: Rng, budgetM
   let worlds = 0;
   const n = ctx.n;
   const handSize = ctx.hand.length;
-  while (worlds < 3 || (counter.moves < cap && now() - t0 < budgetMs && worlds < 300)) {
+  while (worlds < 3 || (counter.moves < cap && now() - t0 < budgetMs && worlds < (big ? 1500 : 300))) {
     const pool = ctx.unseen.slice();
     shuffleInPlace(pool, rng);
     const opp: number[][] = [];
@@ -572,13 +574,15 @@ function hardBet(view: PlayerView, ctx: Ctx, cands: BetCand[], rng: Rng, budgetM
 
 export function chooseBotAction(view: PlayerView, level: BotLevel, rng: Rng = Math.random, opts: BotOptions = {}): Action {
   if (view.viewer === null) throw new Error("bots need a seat");
+  // Two players: more search did not help (the rollout model is the limit; tested up to 1500 worlds, which played worse), so inhuman there is hard at its normal budget.
+  if (level === "inhuman" && view.phase !== "bet" && view.numPlayers > 2) return inhumanAction(view, rng, opts);
   const ctx = buildCtx(view);
-  const budget = opts.budgetMs ?? 25;
+  const budget = level === "inhuman" && view.numPlayers === 2 ? Math.min(opts.budgetMs ?? 25, CLIENT_BOT_BUDGET_MS.hard) : opts.budgetMs ?? (level === "inhuman" ? CLIENT_BOT_BUDGET_MS.inhuman : 25);
   if (view.phase === "bet") {
     const noise = level === "easy" ? (rng() + rng() + rng() - 1.5) * 2.6 : 0;
     const cands = betCandidates(view, ctx, noise);
     if (level === "easy" && rng() < 0.12) return { type: "bet", cards: cands[Math.floor(rng() * Math.min(cands.length, 40))].cards };
-    if (level === "hard") return hardBet(view, ctx, cands, rng, budget);
+    if (level === "hard" || level === "inhuman") return hardBet(view, ctx, cands, rng, budget);
     return { type: "bet", cards: cands[0].cards };
   }
   const cands = normalDecision(view, ctx, rng, level === "easy" ? 4 : 0);

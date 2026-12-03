@@ -1,3 +1,4 @@
+import { LevelSelect } from "../../../shared/SeatLevels";
 import {
   DRIFTER, ECHO, SUIT_NAMES, TITAN, TRUMP_ORDER, WISP, isSpecial, leadSuitOf, playableCards, trickWinnerIndex,
   type BotLevel, type GameEvent, type PlayerView, type SeatInfo, type TrickPlay,
@@ -13,7 +14,8 @@ import { Card, CardBack, CardFace, Logo, SuitIcon, cardName, suitName } from "./
 import { Presence, Spectating } from "./Presence";
 import { GameOver, RoundResults } from "./Results";
 
-const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard" };
+const LEVEL_LABEL: Record<BotLevel | "mixed", string> = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman", mixed: "Mixed" };
+const LEVELS = ["easy", "normal", "hard", "inhuman"] as const;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const raf2 = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
 
@@ -34,6 +36,7 @@ interface Ctx {
   names: SeatInfo[];
   nameOf: (s: number, you?: boolean) => string;
   board: TrickPlay[];
+  setSeatLevel?: (seat: number, l: BotLevel) => void;
 }
 
 export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => void }) {
@@ -381,7 +384,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const bottom = me ?? 0;
   const oppSeats = Array.from({ length: v.numPlayers - 1 }, (_, i) => (bottom + 1 + i) % v.numPlayers);
   const trickSeats = [bottom, ...oppSeats];
-  const ctx: Ctx = { v, me, hid, lag: lag.length ? lag : new Array(v.numPlayers).fill(0), wlag: wlag.length ? wlag : new Array(v.numPlayers).fill(0), names, nameOf, board };
+  const ctx: Ctx = { v, me, hid, lag: lag.length ? lag : new Array(v.numPlayers).fill(0), wlag: wlag.length ? wlag : new Array(v.numPlayers).fill(0), names, nameOf, board, setSeatLevel: ctrl.setSeatLevel };
   const myBet = mySv?.bet ?? null;
   const stagedValue = staged.reduce((a, c) => a + (c < 56 ? Math.floor(c / 14) : 0), 0);
   const need = myBet !== null && mySv ? myBet - mySv.tricksWon : null;
@@ -420,9 +423,9 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         <Logo height={24} />
         <div class="pr-round" aria-live="polite" data-testid="round-info">Round {v.round + 1}<span class="pr-lg"> of {v.rounds}</span></div>
         {level && <label class="pr-botlevel" title={ctrl.setLevel ? "Bot difficulty (applies to the bot's next move)" : "Bot difficulty"}>
-          <span>Bot</span>
+          <span>{ctrl.setSeatLevel ? "All bots" : "Bot"}</span>
           {ctrl.setLevel
-            ? <select aria-label="Bot difficulty" value={level} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
+            ? <select aria-label="Bot difficulty" value={level} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{level === "mixed" && <option value="mixed" disabled>Mixed</option>}{LEVELS.map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
             : <b aria-label="Bot difficulty">{LEVEL_LABEL[level]}</b>}
         </label>}
       </header>
@@ -541,7 +544,9 @@ function OppChip({ c, seat }: { c: Ctx; seat: number }) {
         {v.dealer === seat && <span class="pr-badge dealer" title="Dealer">D</span>}
       </div>
       <div class="pr-opp-tags">
-        {isBot && <span class="pr-badge">bot{info?.botLevel ? <span class="pr-lv"> · {LEVEL_LABEL[info.botLevel]}</span> : null}</span>}
+        {isBot && (c.setSeatLevel && info?.botLevel
+          ? <LevelSelect value={info.botLevel} label={`${c.nameOf(seat, false)} difficulty`} onChange={(l) => c.setSeatLevel!(seat, l)} />
+          : <span class="pr-badge">bot{info?.botLevel ? <span class="pr-lv"> · {LEVEL_LABEL[info.botLevel]}</span> : null}</span>)}
         {away && <span class="pr-badge wait">{info?.status === "disconnected" || info?.connected === false ? "offline" : "away"}</span>}
         {v.leaders.includes(seat) && v.phase !== "roundEnd" && <span class="pr-badge leader" title="Leading the game: predicts first, openly">lead</span>}
       </div>

@@ -1,3 +1,4 @@
+import { parseSeatLevels } from "../../shared/SeatLevels";
 import { DEFAULT_PLAYERS, isPlayerCount, type BotLevel, type PlayerCount } from "@cgo/prediction-engine";
 import "./style.css";
 import { Home } from "./ui/Home";
@@ -8,11 +9,9 @@ import { SoloPage } from "./ui/SoloPage";
 export default function Prediction({ path, query }: { path: string[]; query: URLSearchParams }) {
   if (path[0] === "room" && path[1]) return <RoomPage key={path[1].toUpperCase()} code={path[1].toUpperCase()} />;
   if (path[0] === "solo") {
-    const lv = query.get("level");
-    const level: BotLevel = lv === "easy" || lv === "hard" ? lv : "normal";
     const n = Number(query.get("n"));
     const players: PlayerCount = isPlayerCount(n) ? n : DEFAULT_PLAYERS;
-    return <SoloPage key={query.toString()} level={level} players={players} />;
+    return <SoloPage key={query.toString()} levels={parseSeatLevels(query, players - 1)} players={players} />;
   }
   return <Home />;
 }

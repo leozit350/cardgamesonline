@@ -6,5 +6,6 @@ export { newGame, nextRound, apply, isLegal, legalActions, legalPlays, tricksInR
 export { RuleError, suitOf, rankOf, makeCard, isSpecial, sortHand, leadSuitOf, trickPowers, trickWinnerIndex, playableCards, leadAnnouncements, betValueOf } from "./rules";
 export { viewFor } from "./view";
 export { chooseBotAction } from "./bot";
+export { CLIENT_BOT_BUDGET_MS } from "./inhuman";
 export type { BotLevel } from "./bot";
 export { mulberry32 } from "./rng";

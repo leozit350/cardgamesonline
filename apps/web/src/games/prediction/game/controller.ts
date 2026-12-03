@@ -12,8 +12,10 @@ export interface GameController {
   readonly queue: Update[];
   seats: SeatInfo[];
   /** Bot difficulty in use; setLevel is present only when this player may change it now. */
-  readonly botLevel?: BotLevel;
+  readonly botLevel?: BotLevel | "mixed";
   setLevel?: (l: BotLevel) => void;
+  /** Per-bot level (seats[i].botLevel shows the current one); present only when this player may change it now. */
+  setSeatLevel?: (seat: number, l: BotLevel) => void;
   lastError: string | null;
   connected: boolean;
   /** Returns false if the action could not be sent. */
