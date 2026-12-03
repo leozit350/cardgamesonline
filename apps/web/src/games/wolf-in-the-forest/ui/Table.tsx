@@ -8,6 +8,7 @@ import type { OnlineGame } from "../game/online";
 import { useRerender } from "../../../shared/hooks";
 import { Card, CardBack, CardFace, Logo, POWER, SUIT, SuitIcon, cardName } from "./Art";
 import { analyze, isLegalCard, type Analysis } from "./logic";
+import { Quickref } from "./Quickref";
 import { Presence, Spectating } from "./Presence";
 import { GameOver, RoundResults } from "./Results";
 
@@ -385,6 +386,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
             ? <select aria-label="Bot difficulty" value={level} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
             : <b aria-label="Bot difficulty">{LEVEL_LABEL[level]}</b>}
         </label>}
+        <Quickref />
       </header>
 
       <div class="wf-wall">
