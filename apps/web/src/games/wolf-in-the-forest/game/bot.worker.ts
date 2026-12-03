@@ -1,4 +1,4 @@
-import { chooseBotAction } from "@cgo/wolf-in-the-forest-engine";
+import { chooseBotAction, type BotLevel, type PlayerView } from "@cgo/wolf-in-the-forest-engine";
 import { serveBot } from "../../../shared/botWorker";
 
-serveBot((view, level, budgetMs) => chooseBotAction(view, level, Math.random, { budgetMs }));
+serveBot((view: PlayerView, level: BotLevel, budgetMs: number) => chooseBotAction(view, level, Math.random, { budgetMs }));
