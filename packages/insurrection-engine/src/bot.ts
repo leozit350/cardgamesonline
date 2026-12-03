@@ -150,7 +150,7 @@ function scoreActions(c: Ctx, legal: Action[]): Scored[] {
         break;
       }
       case "exchange":
-        score = (bluff ? 0.5 : 1.2) * (1 - pc) - bluffCost + (hasWeakHand(c) ? 1.3 : 0);
+        score = (bluff ? 0.5 : 1.2) * (1 - pc) - bluffCost + (hasWeakHand(c) && !justExchanged(c) ? 1.3 : 0);
         break;
       case "overthrow": {
         const tp = t as number;
@@ -166,6 +166,15 @@ function scoreActions(c: Ctx, legal: Action[]): Scored[] {
 }
 
 const ROLE_VALUE: Record<number, number> = { [TREASURER]: 3.0, [INFILTRATOR]: 3.2, [CORSAIR]: 2.6, [ENVOY]: 2.0, [SENTINEL]: 2.4 };
+
+/** My previous action was an exchange: don't loop on it (guarantees the economy keeps moving). */
+function justExchanged(c: Ctx): boolean {
+  for (let i = c.v.log.length - 1; i >= 0; i--) {
+    const e = c.v.log[i];
+    if (e.type === "action" && e.seat === c.me) return e.kind === "exchange";
+  }
+  return false;
+}
 
 function hasWeakHand(c: Ctx): boolean {
   return c.hand.length > 0 && c.hand.every((r) => r === ENVOY || r === SENTINEL);
