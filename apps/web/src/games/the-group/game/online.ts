@@ -1,6 +1,8 @@
 import type { Action, BotLevelName, ClientMsg, Mode, PlayerCount, PlayerView, RoomInfo, SeatInfo, ServerMsg } from "@cgo/the-group-engine";
 import { Connection } from "../../../shared/net";
 import { getName, getPlayerId } from "../../../shared/playerId";
+import { CLIENT_BOT_BUDGET_MS } from "@cgo/the-group-engine";
+import { makeBotRunner } from "./botClient";
 import { Emitter, type GameController, type Update } from "./controller";
 
 export class OnlineGame extends Emitter implements GameController {
@@ -16,11 +18,16 @@ export class OnlineGame extends Emitter implements GameController {
   canReclaim = false;
   /** When the last room message arrived (afkInMs is relative to it). */
   roomAt = 0;
+  private runner = makeBotRunner();
+  private disposed = false;
+  /** Version of the newest botTurn / state seen: older bot results are dropped. */
+  private botGen = 0;
+  private latestVersion = -1;
   private conn: Connection<ServerMsg, ClientMsg>;
 
   constructor(public code: string) {
     super();
-    this.conn = new Connection<ServerMsg, ClientMsg>(`/api/the-group/rooms/${encodeURIComponent(code)}/ws`, () => ({ t: "hello", playerId: getPlayerId(), name: getName() }), (m) => this.onMsg(m), (s) => {
+    this.conn = new Connection<ServerMsg, ClientMsg>(`/api/the-group/rooms/${encodeURIComponent(code)}/ws`, () => ({ t: "hello", playerId: getPlayerId(), name: getName(), canBot: true }), (m) => this.onMsg(m), (s) => {
       this.connected = s === "open";
       this.emit();
     });
@@ -42,7 +49,11 @@ export class OnlineGame extends Emitter implements GameController {
         this.canReclaim = !!m.youCanReclaim;
         this.roomAt = Date.now();
         break;
+      case "botTurn":
+        this.botTurn(m);
+        return;
       case "state":
+        this.latestVersion = Math.max(this.latestVersion, m.view.version);
         this.view = m.view;
         if (m.view.viewer !== null) this.mySeat = m.view.viewer;
         this.queue.push({ view: m.view, events: m.events });
@@ -61,6 +72,18 @@ export class OnlineGame extends Emitter implements GameController {
     this.emit();
   }
 
+  /** The server delegates a hard/inhuman bot seat to this browser; never touches the player's own view. */
+  private botTurn(m: Extract<ServerMsg, { t: "botTurn" }>) {
+    const gen = ++this.botGen;
+    const at = Date.now() + m.delayMs;
+    this.runner.choose(m.view, m.level, CLIENT_BOT_BUDGET_MS[m.level as "hard" | "inhuman"] ?? 100).then((action) => {
+      setTimeout(() => {
+        if (this.disposed || gen !== this.botGen || this.latestVersion > m.view.version) return;
+        this.conn.send({ t: "botAction", seat: m.seat, action, version: m.view.version });
+      }, Math.max(0, at - Date.now()));
+    }, () => { /* the server's fallback timer covers failures */ });
+  }
+
   sit(seat: number) { this.conn.send({ t: "sit", seat }); }
   stand() { this.conn.send({ t: "stand" }); }
   config(c: { numPlayers?: PlayerCount; botLevel?: BotLevelName; mode?: Mode; mission?: number; targetDifficulty?: number }) { this.conn.send({ t: "config", ...c }); }
@@ -74,5 +97,5 @@ export class OnlineGame extends Emitter implements GameController {
   start() { this.conn.send({ t: "start" }); }
   send(action: Action) { return this.conn.send({ t: "action", action, version: this.view?.version ?? 0 }); }
   nextMission(newTasks = false) { this.conn.send({ t: "nextMission", ...(newTasks ? { newTasks: true } : {}) }); }
-  dispose() { this.conn.close(); }
+  dispose() { this.disposed = true; this.runner.dispose(); this.conn.close(); }
 }

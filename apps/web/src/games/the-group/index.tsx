@@ -11,7 +11,7 @@ export default function TheGroup({ path, query }: { path: string[]; query: URLSe
     const nn = Number(query.get("n"));
     const n: PlayerCount = isPlayerCount(nn) ? nn : Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, 4)) as PlayerCount;
     const lv = query.get("level");
-    const level: BotLevelName = lv === "easy" || lv === "hard" ? lv : "normal";
+    const level: BotLevelName = lv === "easy" || lv === "hard" || lv === "inhuman" ? lv : "normal";
     const mode: Mode = query.get("mode") === "free" ? "free" : "campaign";
     const mission = clampMission(Number(query.get("mission")) || 1);
     const target = Number(query.get("target")) || n * 2;

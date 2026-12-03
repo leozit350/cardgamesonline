@@ -10,7 +10,7 @@ import { Logo } from "./Art";
 import { Table } from "./Table";
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
-const LEVELS: { v: BotLevelName; t: string }[] = [{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }];
+const LEVELS: { v: BotLevelName; t: string }[] = [{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }, { v: "inhuman", t: "Inhuman" }];
 
 export function RoomPage({ code }: { code: string }) {
   const ref = useRef<OnlineGame | null>(null);

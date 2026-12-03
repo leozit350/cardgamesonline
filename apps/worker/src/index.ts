@@ -349,7 +349,7 @@ export default {
         const n = body.numPlayers === undefined ? TG_DEFAULT_PLAYERS : body.numPlayers;
         if (!isTgPlayerCount(n)) return json({ error: "bad_num_players" }, 400, cors);
         const isPublic = body.isPublic === true;
-        if (body.botLevel !== undefined && body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard") return json({ error: "bad_bot_level" }, 400, cors);
+        if (body.botLevel !== undefined && body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard" && body.botLevel !== "inhuman") return json({ error: "bad_bot_level" }, 400, cors);
         const botLevel = body.botLevel as "easy" | "normal" | "hard" | undefined;
         const mo = parseMissionOpts(body, n);
         if (!mo) return json({ error: "bad_mission" }, 400, cors);
