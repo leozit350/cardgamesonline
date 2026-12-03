@@ -39,7 +39,7 @@ import { DEFAULT_PLAYERS as BR_DEFAULT_PLAYERS, isPlayerCount as isBrPlayerCount
 import { DEFAULT_PLAYERS as IN_DEFAULT_PLAYERS, isPlayerCount as isInPlayerCount } from "@cgo/insurrection-engine";
 import { DEFAULT_PLAYERS as PR_DEFAULT_PLAYERS, isPlayerCount as isPrPlayerCount } from "@cgo/prediction-engine";
 import { DEFAULT_PLAYERS as BC_DEFAULT_PLAYERS, isPlayerCount as isBcPlayerCount } from "@cgo/beetle-craps-engine";
-import { DEFAULT_PLAYERS as WF_DEFAULT_PLAYERS, isPlayerCount as isWfPlayerCount } from "@cgo/wolf-in-the-forest-engine";
+import { DEFAULT_PLAYERS as WF_DEFAULT_PLAYERS, isPlayerCount as isWfPlayerCount, type BotLevelName } from "@cgo/wolf-in-the-forest-engine";
 import { DEFAULT_PLAYERS as TG_DEFAULT_PLAYERS, CAMPAIGN_MISSIONS as TG_MISSIONS, isPlayerCount as isTgPlayerCount, maxTarget as tgMaxTarget } from "@cgo/the-group-engine";
 import type { Env } from "./env";
 import { CODE_RE, generateCode, originAllowed, validPlayerId } from "./util";
@@ -389,9 +389,9 @@ export default {
           if (!isWfPlayerCount(body.numPlayers)) return json({ error: "bad_num_players" }, 400, cors);
           n = body.numPlayers;
         }
-        let level: "easy" | "normal" | "hard" = "normal";
+        let level: BotLevelName = "normal";
         if (body.botLevel !== undefined) {
-          if (body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard") return json({ error: "bad_bot_level" }, 400, cors);
+          if (body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard" && body.botLevel !== "inhuman") return json({ error: "bad_bot_level" }, 400, cors);
           level = body.botLevel;
         }
         const code = await lobby.quickplay(body.playerId, fresh, n, level);
@@ -409,8 +409,8 @@ export default {
         const n = body.numPlayers === undefined ? WF_DEFAULT_PLAYERS : body.numPlayers;
         if (!isWfPlayerCount(n)) return json({ error: "bad_num_players" }, 400, cors);
         const isPublic = body.isPublic === true;
-        if (body.botLevel !== undefined && body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard") return json({ error: "bad_bot_level" }, 400, cors);
-        const botLevel = body.botLevel as "easy" | "normal" | "hard" | undefined;
+        if (body.botLevel !== undefined && body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard" && body.botLevel !== "inhuman") return json({ error: "bad_bot_level" }, 400, cors);
+        const botLevel = body.botLevel as BotLevelName | undefined;
         for (let i = 0; i < 8; i++) {
           const code = generateCode();
           const room = env.WOLF_ROOM.get(env.WOLF_ROOM.idFromName(code));

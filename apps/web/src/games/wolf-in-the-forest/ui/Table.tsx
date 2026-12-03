@@ -11,7 +11,7 @@ import { analyze, isLegalCard, type Analysis } from "./logic";
 import { Presence, Spectating } from "./Presence";
 import { GameOver, RoundResults } from "./Results";
 
-const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard" };
+const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman" };
 
 interface DragSt { card: CardData; face: Face; w: number; h: number; over: string | null; ok: boolean; why: string; settled: boolean }
 
@@ -382,7 +382,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         {level && <label class="wf-botlevel" title={ctrl.setLevel ? "Bot difficulty (applies to the bot's next move)" : "Bot difficulty"}>
           <span>Bot</span>
           {ctrl.setLevel
-            ? <select aria-label="Bot difficulty" value={level} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
+            ? <select aria-label="Bot difficulty" value={level} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
             : <b aria-label="Bot difficulty">{LEVEL_LABEL[level]}</b>}
         </label>}
       </header>

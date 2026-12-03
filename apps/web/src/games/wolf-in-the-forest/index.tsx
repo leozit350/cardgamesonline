@@ -9,7 +9,7 @@ export default function WolfInTheForest({ path, query }: { path: string[]; query
   if (path[0] === "room" && path[1]) return <RoomPage key={path[1].toUpperCase()} code={path[1].toUpperCase()} />;
   if (path[0] === "solo") {
     const lv = query.get("level");
-    const level: BotLevel = lv === "easy" || lv === "hard" ? lv : "normal";
+    const level: BotLevel = lv === "easy" || lv === "hard" || lv === "inhuman" ? lv : "normal";
     return <SoloPage key={query.toString()} level={level} />;
   }
   return <Home />;
