@@ -24,7 +24,6 @@ const WORK_PER_MS = 700;
 /** Calibrated: expected tricks of a remaining hand = K * sum of quickPot, by player count. */
 const K_EST: Record<number, number> = { 2: 1.9, 3: 1.3, 4: 1.05, 5: 0.85, 6: 0.77 };
 const BET_SD = 2;
-const U_MODE = Number((globalThis as any).process?.env?.INH_U ?? 1);
 
 interface Sample {
   hands: number[][];
@@ -151,7 +150,8 @@ function sigmoid(x: number): number {
 
 /** Utility of a finished simulated round for `me`: own points early, the game result late. */
 function utility(view: PlayerView, w: World, me: number, bonus: number): number {
-  if (U_MODE === 0) {
+  if (w.n === 2) {
+    // two players: just maximise the round (spoiling the other player's exact prediction is already worth a bit)
     let u = w.forfeit[me] ? 0 : w.won[me] + (w.won[me] === w.bets[me] ? bonus : 0);
     for (let j = 0; j < w.n; j++) if (j !== me && view.seats[j].bet !== null && w.won[j] === w.bets[j]) u -= 0.15 * bonus;
     return u;
@@ -234,7 +234,9 @@ function decided(acc: Acc, minWorlds: number): boolean {
 function inhumanPlay(view: PlayerView, ctx: Ctx, rng: Rng, budgetMs: number): Action {
   const cands = normalDecision(view, ctx, rng, 0);
   if (cands.length === 1) return cands[0].action;
-  const top = cands.slice(0, 9);
+  const two = ctx.n === 2;
+  const top = cands.slice(0, two ? 5 : 9);
+  const prior = two ? 0.15 : 0.05;
   const acc: Acc = { sum: new Array(top.length).fill(0), sq: new Array(top.length).fill(0), count: 0 };
   const counter = { moves: 0 };
   const cap = budgetMs * WORK_PER_MS;
@@ -257,7 +259,7 @@ function inhumanPlay(view: PlayerView, ctx: Ctx, rng: Rng, budgetMs: number): Ac
   let best = 0;
   let bv = -1e9;
   for (let k = 0; k < top.length; k++) {
-    const v = acc.sum[k] / Math.max(1, acc.count) + 0.05 * top[k].util;
+    const v = acc.sum[k] / Math.max(1, acc.count) + prior * top[k].util;
     if (v > bv) (bv = v), (best = k);
   }
   return top[best].action;
