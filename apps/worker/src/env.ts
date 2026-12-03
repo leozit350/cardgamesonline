@@ -9,6 +9,8 @@ import type { WolfLobby } from "./wolf-in-the-forest/lobby";
 import type { WolfRoom } from "./wolf-in-the-forest/room";
 import type { PredictionLobby } from "./prediction/lobby";
 import type { PredictionRoom } from "./prediction/room";
+import type { BeetleLobby } from "./beetle-craps/lobby";
+import type { BeetleRoom } from "./beetle-craps/room";
 import type { Frame0Room } from "./frame-0/room";
 
 export interface Env {
@@ -24,6 +26,8 @@ export interface Env {
   WOLF_LOBBY: DurableObjectNamespace<WolfLobby>;
   PREDICTION_ROOM: DurableObjectNamespace<PredictionRoom>;
   PREDICTION_LOBBY: DurableObjectNamespace<PredictionLobby>;
+  BEETLE_ROOM: DurableObjectNamespace<BeetleRoom>;
+  BEETLE_LOBBY: DurableObjectNamespace<BeetleLobby>;
   ALLOWED_ORIGINS?: string;
   /** Optional test overrides (milliseconds, as strings). */
   TAKEOVER_MS?: string;

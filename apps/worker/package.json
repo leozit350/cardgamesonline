@@ -13,6 +13,7 @@
     "@cgo/wolf-in-the-forest-engine": "*",
     "@cgo/frame-0-engine": "*",
     "@cgo/prediction-engine": "*",
+    "@cgo/beetle-craps-engine": "*",
     "@pnp/engine": "*"
   },
   "devDependencies": {

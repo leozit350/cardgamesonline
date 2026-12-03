@@ -10,6 +10,8 @@ import { MAX_PLAYERS as TG_MAX, MIN_PLAYERS as TG_MIN } from "@cgo/the-group-eng
 import { Thumb as TheGroupThumb } from "./the-group/Thumb";
 import { MAX_PLAYERS as PR_MAX, MIN_PLAYERS as PR_MIN } from "@cgo/prediction-engine";
 import { Thumb as PredictionThumb } from "./prediction/Thumb";
+import { MAX_PLAYERS as BC_MAX, MIN_PLAYERS as BC_MIN } from "@cgo/beetle-craps-engine";
+import { Thumb as BeetleThumb } from "./beetle-craps/Thumb";
 import { Thumb as PickAndPlayThumb } from "./pick-and-play/Thumb";
 
 /** All games shown in the hub, in display order. A new game = its folder under games/ + one entry here. */
@@ -79,6 +81,17 @@ export const GAMES: GameEntry[] = [
     Thumb: PredictionThumb,
     statsKey: "prediction",
     load: () => import("./prediction"),
+  },
+  {
+    id: "beetle-craps",
+    name: "Beetle Craps",
+    tagline: "Pass beetles face down, tell tall tales about them and call out the liars before you collect four of a kind.",
+    credit: "An unofficial fan recreation of the card game Cockroach Poker (Jacques Zeimet, Drei Magier Spiele). Not affiliated.",
+    players: `${BC_MIN}–${BC_MAX} players`,
+    route: "#/beetle-craps",
+    Thumb: BeetleThumb,
+    statsKey: "beetle-craps",
+    load: () => import("./beetle-craps"),
   },
 ];
 

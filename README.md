@@ -117,6 +117,24 @@ choice in private rooms and solo mode.
 > It is not affiliated with or endorsed by its publisher. All art, names and visual design are
 > original.
 
+### Beetle Craps (2–6 players)
+
+A bluffing game of passing beetles. Eight kinds of beetle, eight cards each, all dealt out. On your
+turn you hand a card face down to another player and say what it is: true or a lie. They either call
+it ("true" or "false"; if they are right you take the card, if wrong they do) or peek at it and pass
+it on to someone who has not seen it, with a new claim. The player who takes the card puts it face up
+in their row and starts the next turn. Four of a kind in your row, or running out of cards on your
+turn, loses the game for you alone.
+
+You drag a card onto a player (or tap the card, then the player) and pick the claimed beetle from a
+picker. Every deal, hand-over, flip and card landing in a row is animated. Online rooms (public or
+private), quick play with bots (a bot takes over for an absent player), bot difficulty choice in
+private rooms and solo mode.
+
+> Beetle Craps is an unofficial fan recreation of the rules of the card game **Cockroach Poker**
+> (Jacques Zeimet, Drei Magier Spiele). It is not affiliated with or endorsed by its publisher. All
+> art, names and visual design are original.
+
 ## Layout
 
 | Path | What |
