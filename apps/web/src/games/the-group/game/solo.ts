@@ -1,5 +1,5 @@
 import {
-  apply as applyAction, botDelayMs, chooseBotAction, CLIENT_BOT_BUDGET_MS, newGame, nextMission as startNext, seatsToAct, viewFor,
+  apply as applyAction, botDelayMs, chooseBotAction, CLIENT_BOT_BUDGET_MS, newGame, nextMission as startNext, pendingBotCommunication, seatsToAct, viewFor,
   type Action, type BotLevelName, type GameEvent, type GameState, type Mode, type PlayerCount, type PlayerView, type SeatInfo,
 } from "@cgo/the-group-engine";
 import { getName } from "../../../shared/playerId";
@@ -87,6 +87,16 @@ export class SoloGame extends Emitter implements GameController {
       this.nextAt = Date.now() + NEXT_MS;
       this.endTimer = this.after(NEXT_MS, () => this.nextMission());
       this.emit();
+      return;
+    }
+    // bots may communicate between tricks, whoever leads
+    const comm = pendingBotCommunication(this.state, (i) => (i > 0 ? this.level : null));
+    if (comm) {
+      const version = s.version;
+      this.botTimer = this.after(botDelayMs(this.lastEvents, this.lastActorBot), () => {
+        if (this.disposed || this.state.version !== version) return;
+        try { this.apply(comm.seat, comm.action); } catch (e) { console.error("bot communication failed", e); }
+      });
       return;
     }
     const seat = this.nextBot();

@@ -10,13 +10,14 @@
 // the card with the best success rate. Rollouts are capped by a simulated-move budget (and by
 // wall-clock time where a clock exists), because Workers do not advance the clock during CPU work.
 
-import type { Action, Card, Fact, Play, PlayerView, TaskInstance, TaskSpec, TrickRecord } from "./types";
+import type { Action, Card, Fact, GameState, Play, PlayerView, TaskInstance, TaskSpec, TrickRecord } from "./types";
 import { DECK_SIZE, SUITS } from "./playerCounts";
 import { beats, cardById, legalPlays, suitIndex, trickWinner, trueFacts } from "./rules";
 import { conflictFlags, difficultyOf, isCaptainBarred, resolveTasks, targetCards, taskById, type EvalCtx } from "./tasks";
 import { desireIfWins, handFit, liability as liabilityOf, predictTricks } from "./taskAi";
 import type { PlayerCount } from "./playerCounts";
 import { inhumanDraft, inhumanPlay } from "./inhuman";
+import { viewFor } from "./view";
 
 declare const performance: { now(): number } | undefined;
 
@@ -366,21 +367,73 @@ export function pendingTargets(ctx: Ctx): { ref: { suit: string; value: number }
   return out;
 }
 
-export function chooseCommunication(ctx: Ctx, me: number, hand: readonly Card[]): Action | null {
-  if (ctx.noComm || ctx.commUsed[me] || ctx.cur.length > 0 || ctx.tricks.length > ctx.total / 2) return null;
-  const targets = pendingTargets(ctx);
+/** How useful it is to tell the table `fact` about card `c` right now (higher = more useful). */
+export function commScore(ctx: Ctx, me: number, c: Card, f: Fact): number {
+  let s = 0;
+  for (const t of pendingTargets(ctx)) if (t.ref.suit === c.suit && t.ref.value === c.value) s += t.owner === me ? 0.8 : 3;
+  // general information: a lone card also tells everyone the suit is void; a top or bottom card bounds the suit
+  if (f === "only") s += 0.5 + 0.12 * c.value;
+  else if (f === "highest") s += 0.15 * c.value;
+  else s += 0.12 * (10 - c.value);
+  return s;
+}
+
+/**
+ * Whether (and what) to communicate before a trick starts. Task-relevant cards are announced at once, general
+ * information only after a few tricks, so a player typically speaks up once per mission and not on trick 1.
+ * `jitter` (a number in 0..1 from the caller) spreads the moment over the mission.
+ */
+export function chooseCommunication(ctx: Ctx, me: number, hand: readonly Card[], level: BotLevel = "normal", jitter = 0): Action | null {
+  if (ctx.noComm || ctx.commUsed[me] || ctx.cur.length > 0 || hand.length === 0) return null;
+  if (ctx.tasks.every((t) => t.status !== "pending")) return null;
+  const t = ctx.tricks.length;
+  if (t > 0.7 * ctx.total) return null;
+  const thr = (level === "easy" ? 2.6 : 2.2) - 0.4 * t + 0.5 * jitter;
   let best: { card: Card; fact: Fact; s: number } | null = null;
   for (const c of hand) {
     for (const f of trueFacts(hand, c)) {
-      let s = 0;
-      for (const t of targets) if (t.ref.suit === c.suit && t.ref.value === c.value) s += t.owner === me ? 0.8 : 3;
-      if (f === "only" && c.value >= 7) s += 1.5;
-      else if (f === "highest" && c.value >= 8) s += 1.2;
-      else if (f === "lowest" && c.value <= 2) s += 0.6;
+      const s = commScore(ctx, me, c, f);
       if (best === null || s > best.s) best = { card: c, fact: f, s };
     }
   }
-  return best && best.s >= 2 ? { type: "communicate", cardId: best.card.id, fact: best.fact } : null;
+  return best && best.s >= thr ? { type: "communicate", cardId: best.card.id, fact: best.fact } : null;
+}
+
+/** Small deterministic pseudo-random number in 0..1 from public data (so repeated asks give the same answer). */
+export function commJitter(view: PlayerView, me: number): number {
+  let h = (view.tricks.length + 1) * 2654435761 + (me + 1) * 40503 + view.numPlayers * 97 + (view.totalTricks * 31);
+  for (const t of view.tasks) for (let i = 0; i < t.id.length; i++) h = Math.imul(h ^ t.id.charCodeAt(i), 16777619);
+  h = Math.imul(h ^ (h >>> 15), 2246822507);
+  h = Math.imul(h ^ (h >>> 13), 3266489909);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * A bot's communication for the moment before a trick starts. Open to every seat (not only the one to lead), so
+ * controllers should ask the bots in turn order whenever the table is between tricks; returns null for "stay quiet".
+ * Deterministic and cheap for every level (the strong levels share the heuristic here; their own play search
+ * may still communicate on their turn).
+ */
+export function chooseBotCommunication(view: PlayerView, level: BotLevel): Action | null {
+  const me = view.viewer;
+  if (me === null || view.phase !== "play" || view.trick.length > 0) return null;
+  const hand = view.seats[me].hand ?? [];
+  if (view.seats[me].commUsed || hand.length === 0) return null;
+  return chooseCommunication(buildCtx(view), me, hand, level, commJitter(view, me));
+}
+
+/** The first bot (from the leader on) that wants to communicate right now, or null. */
+export function pendingBotCommunication(state: GameState, levelOf: (seat: number) => BotLevel | null): { seat: number; action: Action } | null {
+  if (state.phase !== "play" || state.trick.length > 0) return null;
+  const n = state.config.numPlayers;
+  for (let k = 0; k < n; k++) {
+    const seat = (state.leader + k) % n;
+    const level = levelOf(seat);
+    if (level === null || state.commUsed[seat]) continue;
+    const action = chooseBotCommunication(viewFor(state, seat), level);
+    if (action) return { seat, action };
+  }
+  return null;
 }
 
 /** Cards that help (`want`) or hurt (`avoid`) the owner of a task when they sit in the owner's own hand. */
@@ -509,10 +562,8 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
   if (view.turn !== me) throw new Error("not your turn");
   const ctx = buildCtx(view);
   if (level === "inhuman") return inhumanPlay(ctx, me, hand, rng, opts);
-  if (level !== "easy" || rng() < 0.5) {
-    const comm = chooseCommunication(ctx, me, hand);
-    if (comm) return comm;
-  }
+  const comm = chooseCommunication(ctx, me, hand, level, commJitter(view, me));
+  if (comm) return comm;
   const ranked = rankCards(ctx, me, hand);
   if (level === "easy") {
     if (rng() < 0.12) return { type: "play", cardId: ranked[Math.floor(rng() * ranked.length)].card.id };

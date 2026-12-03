@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { ANIM_MS, CAMPAIGN_MISSIONS, SUPPORTED_PLAYER_COUNTS, botDelayMs, isPlayerCount, maxTarget, apply as applyAction, chooseBotAction, CLIENT_BOT_BUDGET_MS, newGame as createGame, legalActions, nextMission as startNextMission, seatsToAct, taskById, viewFor } from "@cgo/the-group-engine";
+import { ANIM_MS, CAMPAIGN_MISSIONS, SUPPORTED_PLAYER_COUNTS, botDelayMs, isPlayerCount, maxTarget, apply as applyAction, chooseBotAction, CLIENT_BOT_BUDGET_MS, newGame as createGame, legalActions, nextMission as startNextMission, pendingBotCommunication, seatsToAct, taskById, viewFor } from "@cgo/the-group-engine";
 import type { BotLevel, Fact, Mode, MissionConfig, PlayerCount, Action, ApplyResult, ClientMsg, GameEvent, GameState, RoomInfo, SeatInfo, ServerMsg } from "@cgo/the-group-engine";
 import type { Env } from "../env";
 import type { LobbySummary } from "./lobby";
@@ -606,13 +606,27 @@ export class GroupRoom extends DurableObject<Env> {
   private botSeatToAct(): number {
     const s = this.state, m = this.meta;
     if (!s || !m || m.status !== "playing") return -1;
-    return seatsToAct(s).find((i) => m.seats[i]?.kind === "bot") ?? -1;
+    return this.pendingComm()?.seat ?? seatsToAct(s).find((i) => m.seats[i]?.kind === "bot") ?? -1;
+  }
+
+  /** A bot that wants to communicate before the next trick (any bot seat may, not only the one to lead). */
+  private pendingComm() {
+    const s = this.state, m = this.meta;
+    if (!s || !m) return null;
+    return pendingBotCommunication(s, (i) => (m.seats[i]?.kind === "bot" ? (m.seats[i].botLevel ?? "normal") : null));
   }
 
   private botStep() {
     const seat = this.botSeatToAct();
     const s = this.state;
     if (seat < 0 || !s) return;
+    const comm = this.pendingComm();
+    if (comm) {
+      // cheap for every level, so it never needs a player's browser
+      this.pendingBot = null;
+      try { this.applyResult(applyAction(s, comm.seat, comm.action)); } catch (e) { console.error("bot communication failed", e); }
+      return;
+    }
     // hard and inhuman bots are computed in a player's browser (see commit); the server only runs the cheap levels
     const level = this.meta!.seats[seat].botLevel === "easy" ? "easy" : "normal";
     this.pendingBot = null;
@@ -714,7 +728,7 @@ export class GroupRoom extends DurableObject<Env> {
           if (this.freshDeal() && this.dealHoldUntil > now) delay = Math.max(delay, this.dealHoldUntil - now);
           const seat = this.botSeatToAct();
           const level = m.seats[seat].botLevel;
-          const driver = level === "hard" || level === "inhuman" ? this.pickDriver() : null;
+          const driver = (level === "hard" || level === "inhuman") && !this.pendingComm() ? this.pickDriver() : null;
           let at = now + delay;
           if (driver) {
             this.lastDriver = driver.pid;
