@@ -54,6 +54,7 @@ export type ClientMsg =
   | { t: "start" } // host, lobby only; empty seats are filled by bots
   | { t: "action"; action: Action; version: number } // version = PlayerView.version the client saw (communicate may come from any seat)
   | { t: "nextMission"; newTasks?: boolean } // any seated human may advance after missionEnd (also auto after timeout); retries a failed mission (same tasks unless newTasks)
+  | { t: "nextMission"; mode: Mode; mission?: number; targetDifficulty?: number } // host of a private room: abandon the current mission (any time after the start) and deal a chosen one
   | { t: "botAction"; seat: number; action: Action; version: number } // answer to botTurn: the action chosen for a delegated bot seat
   | { t: "chat"; text: string }
   | { t: "ping" };

@@ -1,4 +1,4 @@
-import type { Action, BotLevelName, GameEvent, PlayerView, SeatInfo } from "@cgo/the-group-engine";
+import type { Action, BotLevelName, Mode, GameEvent, PlayerView, SeatInfo } from "@cgo/the-group-engine";
 
 export interface Update { view: PlayerView; events: GameEvent[] }
 
@@ -23,6 +23,10 @@ export interface GameController {
   send(action: Action): boolean;
   /** Start the next mission (or retry a failed one: same tasks unless `newTasks`). */
   nextMission(newTasks?: boolean): void;
+  /** Abandon the current mission and deal a chosen one; present only when this player may (solo, or host of a private room). */
+  startMission?: (mode: Mode, mission: number, target: number) => void;
+  /** Highest campaign mission that may be chosen (solo: furthest reached; online: all). */
+  readonly maxMission?: number;
   /** Auto-advance deadline (ms epoch) of the mission end screen, if the controller knows it. */
   nextAt: number | null;
   subscribe(fn: () => void): () => void;

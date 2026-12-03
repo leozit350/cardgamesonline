@@ -12,6 +12,7 @@ import { FACT_LABEL, canCommunicate, captainBarred, commCards, factSentence, kin
 import { CardTracker, HelpSheet, TaskSheet, TrickSheet } from "./Sheets";
 import { Presence, Spectating } from "./Presence";
 import { MissionEnd } from "./Results";
+import { MissionPicker } from "./MissionPicker";
 
 const LEVEL_LABEL: Record<BotLevelName, string> = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman" };
 
@@ -92,6 +93,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const rootRef = useRef<HTMLDivElement>(null);
   const centreRef = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<PlayerView | null>(null);
+  const [picking, setPicking] = useState(false);
   const shownRef = useRef<PlayerView | null>(null);
   const busy = useRef(false);
   const [animating, setAnimating] = useState(false);
@@ -620,9 +622,11 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         <button class="btn ghost small" onClick={onLeave} aria-label="Leave game">Leave</button>
         <Logo height={22} />
         <div class="grp-info" aria-live="polite" data-testid="mission-info">
-          <b>{v.mode === "campaign" ? `Mission ${v.mission}` : "Free play"}</b>
+          {ctrl.startMission
+            ? <button class="grp-mchange" data-testid="change-mission" title="Change mission or difficulty" aria-haspopup="dialog" onClick={() => setPicking(true)}><b>{v.mode === "campaign" ? `Mission ${v.mission}` : `Free ${v.target}`}</b> ▾</button>
+            : <b>{v.mode === "campaign" ? `Mission ${v.mission}` : `Free ${v.target}`}</b>}
           {v.attempt > 1 && <span class="grp-try"> · try {v.attempt}</span>}
-          <span class="grp-lg"> · target {v.target}</span>
+          {v.mode === "campaign" && <span class="grp-lg"> · target {v.target}</span>}
           {v.phase === "play" || v.phase === "missionEnd" ? <span> · trick {trickNo}/{v.totalTricks}</span> : null}
         </div>
         {(level || ctrl.mixedLevels) && !ctrl.setSeatLevel && <label class="grp-botlevel" title="Bot difficulty">
@@ -718,6 +722,11 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
       {sheet === "cards" && <CardTracker v={v} onClose={() => setSheet(null)} />}
       {sheet === "help" && <HelpSheet v={v} onClose={() => setSheet(null)} />}
       {taskSheet && v.tasks[taskSheet.i] && <TaskSheet v={v} seat={taskSheet.seat} index={taskSheet.i} nameOf={nameOf} state={held.has(taskSheet.i) ? "pending" : v.tasks[taskSheet.i].status} onClose={() => setTaskSheet(null)} />}
+      {picking && ctrl.startMission && (
+        <div class="grp-overlay" role="dialog" aria-modal="true" aria-label="Change mission" data-testid="change-mission-dialog">
+          <div class="grp-panel"><h2>Change mission</h2><MissionPicker v={v} ctrl={ctrl} abandon={v.phase !== "missionEnd"} onDone={() => setPicking(false)} /></div>
+        </div>
+      )}
       {v.phase === "missionEnd" && !animating && <MissionEnd v={v} ctrl={ctrl} ev={endEv} nameOf={nameOf} onLeave={onLeave} />}
     </div>
   );

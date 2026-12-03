@@ -4,7 +4,7 @@ import {
 } from "@cgo/the-group-engine";
 import { getName } from "../../../shared/playerId";
 import { Emitter, type GameController, type Update } from "./controller";
-import { saveProgress } from "./progress";
+import { loadProgress, saveProgress } from "./progress";
 import { makeBotRunner } from "./botClient";
 
 const BOT_NAMES = ["Amara", "Bruno", "Cleo", "Dara", "Emil", "Farah", "Goran", "Hana", "Iris", "Jonas"];
@@ -131,6 +131,17 @@ export class SoloGame extends Emitter implements GameController {
       return false;
     }
   }
+
+  /** Abandon the current mission and deal a chosen one (versions stay monotonic so stale bot work is dropped). */
+  startMission = (mode: Mode, mission: number, target: number) => {
+    this.opts = { ...this.opts, mode, mission, target };
+    const r = newGame({ numPlayers: this.opts.n, seed: (Math.random() * 2 ** 32) >>> 0, mode, mission, targetDifficulty: target });
+    r.state.version = this.state.version + 1;
+    this.state = r.state;
+    this.lastActorBot = false;
+    this.publish(r.events);
+  };
+  get maxMission() { return Math.max(loadProgress(this.opts.n), this.state.mission); }
 
   nextMission(newTasks = false) {
     if (this.state.phase !== "missionEnd") return;
