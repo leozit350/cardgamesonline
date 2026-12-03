@@ -9,10 +9,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@cgo/frame-0-engine": "*",
     "@cgo/bazaar-run-engine": "*",
     "@cgo/the-group-engine": "*",
     "@cgo/wolf-in-the-forest-engine": "*",
+    "@cgo/frame-0-engine": "*",
+    "@cgo/prediction-engine": "*",
     "@pnp/engine": "*",
     "preact": "^11.2.0"
   },

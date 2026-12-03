@@ -45,6 +45,14 @@ class_name = "WolfRoom"
 name = "WOLF_LOBBY"
 class_name = "WolfLobby"
 
+[[durable_objects.bindings]]
+name = "PREDICTION_ROOM"
+class_name = "PredictionRoom"
+
+[[durable_objects.bindings]]
+name = "PREDICTION_LOBBY"
+class_name = "PredictionLobby"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room", "Lobby"]
@@ -65,3 +73,7 @@ new_sqlite_classes = ["GroupRoom", "GroupLobby"]
 [[migrations]]
 tag = "v5"
 new_sqlite_classes = ["WolfRoom", "WolfLobby"]
+
+[[migrations]]
+tag = "v6"
+new_sqlite_classes = ["PredictionRoom", "PredictionLobby"]

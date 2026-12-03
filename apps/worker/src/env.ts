@@ -7,6 +7,8 @@ import type { GroupLobby } from "./the-group/lobby";
 import type { GroupRoom } from "./the-group/room";
 import type { WolfLobby } from "./wolf-in-the-forest/lobby";
 import type { WolfRoom } from "./wolf-in-the-forest/room";
+import type { PredictionLobby } from "./prediction/lobby";
+import type { PredictionRoom } from "./prediction/room";
 import type { Frame0Room } from "./frame-0/room";
 
 export interface Env {
@@ -20,6 +22,8 @@ export interface Env {
   GROUP_LOBBY: DurableObjectNamespace<GroupLobby>;
   WOLF_ROOM: DurableObjectNamespace<WolfRoom>;
   WOLF_LOBBY: DurableObjectNamespace<WolfLobby>;
+  PREDICTION_ROOM: DurableObjectNamespace<PredictionRoom>;
+  PREDICTION_LOBBY: DurableObjectNamespace<PredictionLobby>;
   ALLOWED_ORIGINS?: string;
   /** Optional test overrides (milliseconds, as strings). */
   TAKEOVER_MS?: string;

@@ -20,6 +20,8 @@
 //   GET  /api/frame-0/rooms/:code, GET /api/frame-0/rooms/:code/ws   (Frame0Room / Frame0Lobby DOs)
 // Routes for Bazaar Run (2 players only, see packages/bazaar-run-engine/src/protocol.ts), same shapes under /api/bazaar-run/
 //   (BazaarRoom / BazaarLobby DOs).
+// Routes for Prediction (2-6 players, see packages/prediction-engine/src/protocol.ts), same shapes under /api/prediction/
+//   (PredictionRoom / PredictionLobby DOs).
 // Routes for The Wolf in the Forest (2 players only, see packages/wolf-in-the-forest-engine/src/protocol.ts), same shapes under
 //   /api/wolf-in-the-forest/ (WolfRoom / WolfLobby DOs).
 // Routes for The Group (3-5 players, cooperative; see packages/the-group-engine/src/protocol.ts), same shapes under
@@ -32,6 +34,7 @@
 import { DEFAULT_PLAYERS, isPlayerCount } from "@pnp/engine";
 import { DEFAULT_PLAYERS as F0_DEFAULT_PLAYERS, isPlayerCount as isF0PlayerCount } from "@cgo/frame-0-engine";
 import { DEFAULT_PLAYERS as BR_DEFAULT_PLAYERS, isPlayerCount as isBrPlayerCount } from "@cgo/bazaar-run-engine";
+import { DEFAULT_PLAYERS as PR_DEFAULT_PLAYERS, isPlayerCount as isPrPlayerCount } from "@cgo/prediction-engine";
 import { DEFAULT_PLAYERS as WF_DEFAULT_PLAYERS, isPlayerCount as isWfPlayerCount } from "@cgo/wolf-in-the-forest-engine";
 import { DEFAULT_PLAYERS as TG_DEFAULT_PLAYERS, CAMPAIGN_MISSIONS as TG_MISSIONS, isPlayerCount as isTgPlayerCount, maxTarget as tgMaxTarget } from "@cgo/the-group-engine";
 import type { Env } from "./env";
@@ -43,6 +46,8 @@ export { Frame0Room } from "./frame-0/room";
 export { Frame0Lobby } from "./frame-0/lobby";
 export { BazaarRoom } from "./bazaar-run/room";
 export { BazaarLobby } from "./bazaar-run/lobby";
+export { PredictionRoom } from "./prediction/room";
+export { PredictionLobby } from "./prediction/lobby";
 export { WolfRoom } from "./wolf-in-the-forest/room";
 export { WolfLobby } from "./wolf-in-the-forest/lobby";
 export { GroupRoom } from "./the-group/room";
@@ -146,6 +151,11 @@ export default {
           games["wolf-in-the-forest"] = await env.WOLF_LOBBY.get(env.WOLF_LOBBY.idFromName("lobby")).stats();
         } catch (e) {
           console.error("wolf-in-the-forest stats failed", e);
+        }
+        try {
+          games["prediction"] = await env.PREDICTION_LOBBY.get(env.PREDICTION_LOBBY.idFromName("lobby")).stats();
+        } catch (e) {
+          console.error("prediction stats failed", e);
         }
         return json({ games }, 200, { ...cors, "Cache-Control": "no-store" });
       }
@@ -398,6 +408,64 @@ export default {
         if (!CODE_RE.test(code)) return json({ error: "not_found" }, 404, cors);
         const stub = env.WOLF_ROOM.get(env.WOLF_ROOM.idFromName(code));
         if (wm[2]) {
+          if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "upgrade_required" }, 426, cors);
+          const origin = req.headers.get("Origin");
+          if (origin && !originAllowed(env, origin)) return json({ error: "origin_not_allowed" }, 403, cors);
+          return stub.fetch(req);
+        }
+        const info = await stub.info();
+        if (!info) return json({ error: "not_found" }, 404, cors);
+        return json(info, 200, cors);
+      }
+
+      // ---- Prediction ----
+      if (path === "/api/prediction/quickplay" && req.method === "POST") {
+        const body = await readBody(req);
+        if (!validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+        const lobby = env.PREDICTION_LOBBY.get(env.PREDICTION_LOBBY.idFromName("lobby"));
+        const fresh = body.fresh === true;
+        let n = PR_DEFAULT_PLAYERS;
+        if (body.numPlayers !== undefined) {
+          if (!isPrPlayerCount(body.numPlayers)) return json({ error: "bad_num_players" }, 400, cors);
+          n = body.numPlayers;
+        }
+        let level: "easy" | "normal" | "hard" = "normal";
+        if (body.botLevel !== undefined) {
+          if (body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard") return json({ error: "bad_bot_level" }, 400, cors);
+          level = body.botLevel;
+        }
+        const code = await lobby.quickplay(body.playerId, fresh, n, level);
+        return json({ code }, 200, cors);
+      }
+
+      if (path === "/api/prediction/lobby" && req.method === "GET") {
+        const lobby = env.PREDICTION_LOBBY.get(env.PREDICTION_LOBBY.idFromName("lobby"));
+        return json(await lobby.stats(), 200, cors);
+      }
+
+      if (path === "/api/prediction/rooms" && req.method === "POST") {
+        const body = await readBody(req);
+        if (!validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+        const n = body.numPlayers === undefined ? PR_DEFAULT_PLAYERS : body.numPlayers;
+        if (!isPrPlayerCount(n)) return json({ error: "bad_num_players" }, 400, cors);
+        const isPublic = body.isPublic === true;
+        if (body.botLevel !== undefined && body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard") return json({ error: "bad_bot_level" }, 400, cors);
+        const botLevel = body.botLevel as "easy" | "normal" | "hard" | undefined;
+        for (let i = 0; i < 8; i++) {
+          const code = generateCode();
+          const room = env.PREDICTION_ROOM.get(env.PREDICTION_ROOM.idFromName(code));
+          const ok = await room.init({ code, isPublic, numPlayers: n, hostId: body.playerId, reservePlayerId: body.playerId, startNow: false, botLevel });
+          if (ok) return json({ code }, 200, cors);
+        }
+        return json({ error: "no_code" }, 503, cors);
+      }
+
+      const pm = path.match(/^\/api\/prediction\/rooms\/([^/]+)(\/ws)?$/);
+      if (pm && req.method === "GET") {
+        const code = decodeURIComponent(pm[1]).toUpperCase();
+        if (!CODE_RE.test(code)) return json({ error: "not_found" }, 404, cors);
+        const stub = env.PREDICTION_ROOM.get(env.PREDICTION_ROOM.idFromName(code));
+        if (pm[2]) {
           if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "upgrade_required" }, 426, cors);
           const origin = req.headers.get("Origin");
           if (origin && !originAllowed(env, origin)) return json({ error: "origin_not_allowed" }, 403, cors);
