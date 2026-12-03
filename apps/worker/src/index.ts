@@ -289,8 +289,8 @@ export default {
         const n = body.numPlayers === undefined ? BR_DEFAULT_PLAYERS : body.numPlayers;
         if (!isBrPlayerCount(n)) return json({ error: "bad_num_players" }, 400, cors);
         const isPublic = body.isPublic === true;
-        if (body.botLevel !== undefined && body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard") return json({ error: "bad_bot_level" }, 400, cors);
-        const botLevel = body.botLevel as "easy" | "normal" | "hard" | undefined;
+        if (body.botLevel !== undefined && body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard" && body.botLevel !== "inhuman") return json({ error: "bad_bot_level" }, 400, cors);
+        const botLevel = body.botLevel as "easy" | "normal" | "hard" | "inhuman" | undefined;
         for (let i = 0; i < 8; i++) {
           const code = generateCode();
           const room = env.BAZAAR_ROOM.get(env.BAZAAR_ROOM.idFromName(code));

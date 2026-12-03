@@ -12,8 +12,16 @@ import type { Action, BonusTier, CardType, Good, PlayerView } from "./types";
 import { BONUS_TIERS, BONUS_VALUES, CAMEL_TOKEN, EMPTY_STACKS_TO_END, GOODS, GOOD_COUNTS, HAND_LIMIT } from "./playerCounts";
 import { bonusTierFor, isPrecious, sum } from "./rules";
 import { enumerateActions } from "./game";
+import { chooseInhuman } from "./inhuman";
 
-export type BotLevel = "easy" | "normal" | "hard";
+export type BotLevel = "easy" | "normal" | "hard" | "inhuman";
+
+/** Time budget (ms) for the strong levels when they run in a browser (solo or delegated online bots). */
+export const CLIENT_BOT_BUDGET_MS = { hard: 20, inhuman: 1500 } as const;
+
+export interface BotOptions {
+  budgetMs?: number;
+}
 
 /** Hard-bot tuning knobs (found by self-play against normal). */
 const TUNE = { alpha: 0.85, alphaH: 0.75, pCap: 0.2, pMkt: 0.3, pUnseen: 0.9, camelW: 0.4, camelFlex: 0.2, threat: 0.1, betaH: 0.25, endW: 0.5, endBig: 30, handPen: 1.2 };
@@ -146,66 +154,109 @@ function evaluate(c: Ctx, a: Action, noise: number): number {
   return s + noise;
 }
 
-export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => number = Math.random): Action {
+export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => number = Math.random, opts: BotOptions = {}): Action {
+  if (level === "inhuman") return chooseInhuman(view, rng, opts.budgetMs ?? CLIENT_BOT_BUDGET_MS.inhuman);
+  return scoreActions(view, level, rng)[0].action;
+}
+
+/** Everything the heuristic needs; built from a PlayerView, or straight from simulated state by the inhuman bot. */
+export interface PolicyInput {
+  hand: readonly Good[];
+  market: readonly CardType[];
+  camels: number;
+  oppCamels: number;
+  /** Remaining tokens per good, in GOODS order. */
+  stacks: readonly (readonly number[])[];
+  /** Sold cards per good, in GOODS order. */
+  discard: readonly number[];
+  bonusRemaining: Record<BonusTier, number>;
+  /** Own bonus tokens (known to the owner). */
+  myBonusTokens: readonly { tier: BonusTier; value: number }[];
+  oppBonusCounts: Record<BonusTier, number>;
+  myGoods: number;
+  oppGoods: number;
+}
+
+/** All legal actions with the heuristic score of the given (non-inhuman) level, best first. */
+export function scoreActions(view: PlayerView, level: BotLevel, rng: () => number = Math.random): { action: Action; score: number }[] {
   const seat = view.viewer;
   const me = seat === null ? null : view.seats[seat];
   if (seat === null || !me || !me.hand) throw new Error("bot needs a seated view");
   const opp = view.seats[1 - seat];
-  const hand = me.hand;
-  const actions = enumerateActions(view.market, hand, me.camels);
-  if (actions.length === 0) throw new Error("bot has no legal action");
-  if (level === "easy" && rng() < 0.2) return actions[Math.floor(rng() * actions.length)];
+  if (level === "easy" && rng() < 0.2) {
+    const actions = enumerateActions(view.market, me.hand, me.camels);
+    if (actions.length === 0) throw new Error("bot has no legal action");
+    return [{ action: actions[Math.floor(rng() * actions.length)], score: 0 }];
+  }
+  return scoreInput(
+    {
+      hand: me.hand,
+      market: view.market,
+      camels: me.camels,
+      oppCamels: opp.camels,
+      stacks: GOODS.map((g) => view.tokenStacks[g]),
+      discard: GOODS.map((g) => view.discardCounts[g]),
+      bonusRemaining: view.bonusRemaining,
+      myBonusTokens: me.bonusTokens ?? [],
+      oppBonusCounts: opp.bonusCounts,
+      myGoods: me.goodsTotal,
+      oppGoods: opp.goodsTotal,
+    },
+    level,
+    rng,
+  );
+}
 
+export function scoreInput(inp: PolicyInput, level: BotLevel, rng: () => number): { action: Action; score: number }[] {
+  if (level === "inhuman") level = "hard";
+  const hand = inp.hand;
+  const actions = enumerateActions(inp.market, hand, inp.camels);
+  if (actions.length === 0) throw new Error("bot has no legal action");
   const n0 = [0, 0, 0, 0, 0, 0];
   for (const g of hand) n0[GOOD_IX[g]]++;
   const mkt0 = [0, 0, 0, 0, 0, 0];
   let mcam0 = 0;
-  for (const m of view.market) {
+  for (const m of inp.market) {
     if (m === "camel") mcam0++;
     else mkt0[GOOD_IX[m]]++;
   }
-  const stacks = GOODS.map((g) => view.tokenStacks[g]);
-  const unseen = GOODS.map((g, i) => GOOD_COUNTS[g] - mkt0[i] - n0[i] - view.discardCounts[g]);
+  const stacks = inp.stacks as number[][];
+  const unseen = GOODS.map((g, i) => GOOD_COUNTS[g] - mkt0[i] - n0[i] - inp.discard[i]);
   const unseenAll = sum(unseen);
   const bonusMean = { ...TIER_MEAN } as Record<BonusTier, number>;
   if (level === "hard") {
     for (const t of BONUS_TIERS) {
-      const own = (me.bonusTokens ?? []).filter((b) => b.tier === t).map((b) => b.value);
-      const pool = BONUS_VALUES[t].length - own.length;
-      bonusMean[t] = pool > 0 ? (sum(BONUS_VALUES[t]) - sum(own)) / pool : 0;
+      let ownN = 0;
+      let ownSum = 0;
+      for (const b of inp.myBonusTokens) if (b.tier === t) { ownN++; ownSum += b.value; }
+      const pool = BONUS_VALUES[t].length - ownN;
+      bonusMean[t] = pool > 0 ? (sum(BONUS_VALUES[t]) - ownSum) / pool : 0;
     }
   }
   let oppBonusEst = 0;
-  for (const t of BONUS_TIERS) oppBonusEst += opp.bonusCounts[t] * bonusMean[t];
+  for (const t of BONUS_TIERS) oppBonusEst += inp.oppBonusCounts[t] * bonusMean[t];
   const c: Ctx = {
     level,
     hand,
-    market: view.market,
+    market: inp.market,
     n0,
     mkt0,
     mcam0,
-    camels: me.camels,
-    oppCamels: opp.camels,
+    camels: inp.camels,
+    oppCamels: inp.oppCamels,
     stacks,
     unseen,
     unseenAll,
-    bonusLeft: view.bonusRemaining,
+    bonusLeft: inp.bonusRemaining,
     bonusMean,
-    myGoods: me.goodsTotal,
-    myBonus: sum((me.bonusTokens ?? []).map((b) => b.value)),
-    oppGoods: opp.goodsTotal,
+    myGoods: inp.myGoods,
+    myBonus: sum(inp.myBonusTokens.map((b) => b.value)),
+    oppGoods: inp.oppGoods,
     oppBonusEst,
     emptyNow: stacks.filter((st) => st.length === 0).length,
   };
   const amp = level === "easy" ? 5 : 0.05;
-  let best = actions[0];
-  let bestS = -Infinity;
-  for (const a of actions) {
-    const s = evaluate(c, a, (rng() - 0.5) * amp);
-    if (s > bestS) {
-      bestS = s;
-      best = a;
-    }
-  }
-  return best;
+  const out = actions.map((a) => ({ action: a, score: evaluate(c, a, (rng() - 0.5) * amp) }));
+  out.sort((x, y) => y.score - x.score);
+  return out;
 }
