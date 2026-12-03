@@ -10,7 +10,7 @@ export default function Frame0({ path, query }: { path: string[]; query: URLSear
   if (path[0] === "solo") {
     const n = Number(query.get("n"));
     const lv = query.get("level");
-    const level: BotLevel = lv === "easy" || lv === "hard" ? lv : "normal";
+    const level: BotLevel = lv === "easy" || lv === "hard" || lv === "inhuman" ? lv : "normal";
     return <SoloPage key={query.toString()} n={isPlayerCount(n) ? n : DEFAULT_PLAYERS} level={level} />;
   }
   return <Home />;

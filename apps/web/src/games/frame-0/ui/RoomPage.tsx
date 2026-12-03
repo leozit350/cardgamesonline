@@ -76,7 +76,7 @@ export function RoomPage({ code }: { code: string }) {
             </div>
             {!room.isPublic && room.botLevel && <div class="row"><span>Bot difficulty</span>
               <div class="seg" role="radiogroup" aria-label="Bot difficulty">
-                {(["easy", "normal", "hard"] as const).map((l) => <button key={l} role="radio" aria-checked={room.botLevel === l} class={room.botLevel === l ? "on" : ""} onClick={() => g.config(undefined, l)}>{cap(l)}</button>)}
+                {(["easy", "normal", "hard", "inhuman"] as const).map((l) => <button key={l} role="radio" aria-checked={room.botLevel === l} class={room.botLevel === l ? "on" : ""} onClick={() => g.config(undefined, l)}>{cap(l)}</button>)}
               </div>
             </div>}
             <button class="btn primary big" onClick={() => g.start()}>Start game</button>

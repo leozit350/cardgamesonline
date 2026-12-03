@@ -15,7 +15,7 @@ import { Presence, Spectating } from "./Presence";
 import { GameOver, RoundResults } from "./Results";
 
 type RoundEnd = Extract<GameEvent, { type: "roundEnd" }>;
-const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard" };
+const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman" };
 import { RUN_BONUS } from "@cgo/frame-0-engine";
 const runBonusFor = (len: number): number => RUN_BONUS.find(([m]) => len >= m)?.[1] ?? 0;
 const SLOT_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
@@ -527,7 +527,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
           {ctrl.botLevel && <label class="f0-botlevel" title={ctrl.setLevel ? "Bot difficulty (applies to every bot's next move)" : "Bot difficulty"}>
             <span>Bots</span>
             {ctrl.setLevel
-              ? <select aria-label="Bot difficulty" value={ctrl.botLevel} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
+              ? <select aria-label="Bot difficulty" value={ctrl.botLevel} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
               : <b aria-label="Bot difficulty">{LEVEL_LABEL[ctrl.botLevel]}</b>}
           </label>}
         </header>
