@@ -516,7 +516,7 @@ function hardPlay(view: PlayerView, ctx: Ctx, cands: PlayCand[], rng: Rng, budge
 }
 
 function hardBet(view: PlayerView, ctx: Ctx, cands: BetCand[], rng: Rng, budgetMs: number): Action {
-  const big = budgetMs > 100;
+  const big = budgetMs > 50 && ctx.n > 2;
   const top = cands.slice(0, big ? 7 : 4);
   // roll out a whole round for each shortlisted set-aside combination; the opponents' hands are sampled
   const counter = { moves: 0 };
@@ -574,9 +574,10 @@ function hardBet(view: PlayerView, ctx: Ctx, cands: BetCand[], rng: Rng, budgetM
 
 export function chooseBotAction(view: PlayerView, level: BotLevel, rng: Rng = Math.random, opts: BotOptions = {}): Action {
   if (view.viewer === null) throw new Error("bots need a seat");
-  if (level === "inhuman" && view.phase !== "bet") return inhumanAction(view, rng, opts);
+  // Two players: more search did not help (the rollout model is the limit; tested up to 1500 worlds, which played worse), so inhuman there is hard at its normal budget.
+  if (level === "inhuman" && view.phase !== "bet" && view.numPlayers > 2) return inhumanAction(view, rng, opts);
   const ctx = buildCtx(view);
-  const budget = opts.budgetMs ?? (level === "inhuman" ? CLIENT_BOT_BUDGET_MS.inhuman : 25);
+  const budget = level === "inhuman" && view.numPlayers === 2 ? Math.min(opts.budgetMs ?? 25, CLIENT_BOT_BUDGET_MS.hard) : opts.budgetMs ?? (level === "inhuman" ? CLIENT_BOT_BUDGET_MS.inhuman : 25);
   if (view.phase === "bet") {
     const noise = level === "easy" ? (rng() + rng() + rng() - 1.5) * 2.6 : 0;
     const cands = betCandidates(view, ctx, noise);
