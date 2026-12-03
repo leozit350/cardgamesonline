@@ -1,9 +1,13 @@
 import type { Lobby } from "./lobby";
 import type { Room } from "./room";
+import type { Frame0Lobby } from "./frame-0/lobby";
+import type { Frame0Room } from "./frame-0/room";
 
 export interface Env {
   ROOM: DurableObjectNamespace<Room>;
   LOBBY: DurableObjectNamespace<Lobby>;
+  FRAME0_ROOM: DurableObjectNamespace<Frame0Room>;
+  FRAME0_LOBBY: DurableObjectNamespace<Frame0Lobby>;
   ALLOWED_ORIGINS?: string;
   /** Optional test overrides (milliseconds, as strings). */
   TAKEOVER_MS?: string;

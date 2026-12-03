@@ -15,16 +15,22 @@
 //   POST /api/rooms               body {playerId, isPublic, numPlayers, botLevel?} -> {code}
 //   GET  /api/rooms/:code         -> RoomInfo (404 if missing)
 //   GET  /api/rooms/:code/ws      WebSocket upgrade, handled by the Room Durable Object
+// Routes for Frame-0 (see packages/frame-0-engine/src/protocol.ts), same shapes under /api/frame-0/:
+//   POST /api/frame-0/quickplay, GET /api/frame-0/lobby, POST /api/frame-0/rooms,
+//   GET  /api/frame-0/rooms/:code, GET /api/frame-0/rooms/:code/ws   (Frame0Room / Frame0Lobby DOs)
 // The client sends its own random playerId so the server can reserve a seat for it
 // (30 s) before it opens the WebSocket. CORS origins come from env ALLOWED_ORIGINS
 // (comma separated, "*" allowed). Durable Objects: Room (one per code), Lobby (singleton).
 
 import { DEFAULT_PLAYERS, isPlayerCount } from "@pnp/engine";
+import { DEFAULT_PLAYERS as F0_DEFAULT_PLAYERS, isPlayerCount as isF0PlayerCount } from "@cgo/frame-0-engine";
 import type { Env } from "./env";
 import { CODE_RE, generateCode, originAllowed, validPlayerId } from "./util";
 
 export { Room } from "./room";
 export { Lobby } from "./lobby";
+export { Frame0Room } from "./frame-0/room";
+export { Frame0Lobby } from "./frame-0/lobby";
 
 function corsHeaders(env: Env, req: Request): Record<string, string> {
   const allow = originAllowed(env, req.headers.get("Origin"));
@@ -85,7 +91,13 @@ export default {
       if (path === "/api/stats" && req.method === "GET") {
         // One entry per game; add future games here (each from its own lobby DO).
         const pnp = await env.LOBBY.get(env.LOBBY.idFromName("lobby")).stats();
-        return json({ games: { "pick-and-play": pnp } }, 200, { ...cors, "Cache-Control": "no-store" });
+        const games: Record<string, { joinable: number; playersOnline: number }> = { "pick-and-play": pnp };
+        try {
+          games["frame-0"] = await env.FRAME0_LOBBY.get(env.FRAME0_LOBBY.idFromName("lobby")).stats();
+        } catch (e) {
+          console.error("frame-0 stats failed", e);
+        }
+        return json({ games }, 200, { ...cors, "Cache-Control": "no-store" });
       }
 
       if (path === "/api/lobby" && req.method === "GET") {
@@ -108,6 +120,64 @@ export default {
           if (ok) return json({ code }, 200, cors);
         }
         return json({ error: "no_code" }, 503, cors);
+      }
+
+      // ---- Frame-0 ----
+      if (path === "/api/frame-0/quickplay" && req.method === "POST") {
+        const body = await readBody(req);
+        if (!validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+        const lobby = env.FRAME0_LOBBY.get(env.FRAME0_LOBBY.idFromName("lobby"));
+        const fresh = body.fresh === true;
+        let n = F0_DEFAULT_PLAYERS;
+        if (body.numPlayers !== undefined) {
+          if (!isF0PlayerCount(body.numPlayers)) return json({ error: "bad_num_players" }, 400, cors);
+          n = body.numPlayers;
+        }
+        let level: "easy" | "normal" | "hard" = "normal";
+        if (body.botLevel !== undefined) {
+          if (body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard") return json({ error: "bad_bot_level" }, 400, cors);
+          level = body.botLevel;
+        }
+        const code = await lobby.quickplay(body.playerId, fresh, n, level);
+        return json({ code }, 200, cors);
+      }
+
+      if (path === "/api/frame-0/lobby" && req.method === "GET") {
+        const lobby = env.FRAME0_LOBBY.get(env.FRAME0_LOBBY.idFromName("lobby"));
+        return json(await lobby.stats(), 200, cors);
+      }
+
+      if (path === "/api/frame-0/rooms" && req.method === "POST") {
+        const body = await readBody(req);
+        if (!validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+        const n = body.numPlayers === undefined ? F0_DEFAULT_PLAYERS : body.numPlayers;
+        if (!isF0PlayerCount(n)) return json({ error: "bad_num_players" }, 400, cors);
+        const isPublic = body.isPublic === true;
+        if (body.botLevel !== undefined && body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard") return json({ error: "bad_bot_level" }, 400, cors);
+        const botLevel = body.botLevel as "easy" | "normal" | "hard" | undefined;
+        for (let i = 0; i < 8; i++) {
+          const code = generateCode();
+          const room = env.FRAME0_ROOM.get(env.FRAME0_ROOM.idFromName(code));
+          const ok = await room.init({ code, isPublic, numPlayers: n, hostId: body.playerId, reservePlayerId: body.playerId, startNow: false, botLevel });
+          if (ok) return json({ code }, 200, cors);
+        }
+        return json({ error: "no_code" }, 503, cors);
+      }
+
+      const fm = path.match(/^\/api\/frame-0\/rooms\/([^/]+)(\/ws)?$/);
+      if (fm && req.method === "GET") {
+        const code = decodeURIComponent(fm[1]).toUpperCase();
+        if (!CODE_RE.test(code)) return json({ error: "not_found" }, 404, cors);
+        const stub = env.FRAME0_ROOM.get(env.FRAME0_ROOM.idFromName(code));
+        if (fm[2]) {
+          if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "upgrade_required" }, 426, cors);
+          const origin = req.headers.get("Origin");
+          if (origin && !originAllowed(env, origin)) return json({ error: "origin_not_allowed" }, 403, cors);
+          return stub.fetch(req);
+        }
+        const info = await stub.info();
+        if (!info) return json({ error: "not_found" }, 404, cors);
+        return json(info, 200, cors);
       }
 
       const m = path.match(/^\/api\/rooms\/([^/]+)(\/ws)?$/);

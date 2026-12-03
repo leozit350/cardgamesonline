@@ -8,6 +8,7 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
+    "@cgo/frame-0-engine": "*",
     "@pnp/engine": "*"
   },
   "devDependencies": {

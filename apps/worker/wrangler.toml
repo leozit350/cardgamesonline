@@ -13,6 +13,18 @@ class_name = "Room"
 name = "LOBBY"
 class_name = "Lobby"
 
+[[durable_objects.bindings]]
+name = "FRAME0_ROOM"
+class_name = "Frame0Room"
+
+[[durable_objects.bindings]]
+name = "FRAME0_LOBBY"
+class_name = "Frame0Lobby"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room", "Lobby"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Frame0Room", "Frame0Lobby"]
