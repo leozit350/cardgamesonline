@@ -7,7 +7,9 @@
 //   - suits the opponent showed void in (rebuilt from the trick history),
 //   - the "play the 1 or your highest" rule against a led 11 (a played non-1 card was the highest of its suit),
 //   - the pile size (the unseen cards that cannot be in the opponent's hand go to the pile).
-// Each sampled deal is a perfect-information game that is searched with alpha-beta and a
+// Early in a round (more than 5 tricks left) it runs as many rollouts as the budget allows over such sampled deals
+// (like the hard bot, but with void/known-card inference and a much larger budget). Late it searches exactly:
+// each sampled deal is a perfect-information game that is searched with alpha-beta and a
 // transposition table: exactly to the end of the round when few tricks remain, otherwise to a
 // horizon that adapts to the time budget with a quick band-targeting playout at the horizon. The
 // leaf score is the real scoring curve (trick bands, sevens, and a big bonus when the round ends
@@ -16,7 +18,9 @@
 
 import type { Action, Card, PlayerView } from "./types";
 import { TRICK_POINTS } from "./playerCounts";
-import { enumerateActions } from "./game";
+import { applyMut, enumerateActions } from "./game";
+import { buildState, ctxFromView, fastAction, scoreActions } from "./bot";
+import { sortHand } from "./rules";
 import { SUITS } from "./playerCounts";
 import { trickWinner } from "./rules";
 
@@ -356,8 +360,52 @@ class Solver {
   // ---- search
 
   /** Playout with a quick band-targeting policy; returns the terminal utility. */
+  /** Expected value at the horizon from hand strength against the cards I cannot see (the same idea as the hard bot's evaluation). */
+  evalLeaf(): number {
+    const me = this.me;
+    const o = 1 - me;
+    const r = 13 - this.trickNo;
+    const trump = suitOf(this.dec);
+    const un: number[] = [];
+    for (let s = 0; s < 3; s++) {
+      let m = this.hm[o * 3 + s];
+      while (m) {
+        const b = m & -m;
+        m ^= b;
+        un.push(s * 11 + (31 - Math.clz32(b)));
+      }
+    }
+    for (let i = 0; i < this.pl; i++) un.push(this.pile[i]);
+    let sum = 0;
+    let cnt = 0;
+    for (let s = 0; s < 3; s++) {
+      let m = this.hm[me * 3 + s];
+      while (m) {
+        const b = m & -m;
+        m ^= b;
+        const c = s * 11 + (31 - Math.clz32(b));
+        let w = 0;
+        for (const u of un) w += suitOf(u) === s ? (rankOf(c) > rankOf(u) ? 1 : 0) : suitOf(u) === trump ? 0 : 1;
+        sum += un.length ? w / un.length : 0.5;
+        cnt++;
+      }
+    }
+    const p = cnt ? Math.min(0.95, Math.max(0.05, sum / cnt)) : 0.5;
+    return expectedDiffP(this.w[me], r, p) * 10 + (this.sv[me] - this.sv[o]) * 10;
+  }
+
   rollout(d: number): number {
     this.nodes += 12;
+    if (leafW() < 1) {
+      const e = this.evalLeaf();
+      if (leafW() === 0) return e;
+      this.save(d);
+      let guard = 0;
+      while (this.trickNo < 13 && guard++ < 80) this.apply(this.rollMove(d + 1));
+      const u = this.terminal();
+      this.restore(d);
+      return leafW() * u + (1 - leafW()) * e;
+    }
     this.save(d);
     let guard = 0;
     while (this.trickNo < 13 && guard++ < 80) this.apply(this.rollMove(d + 1));
@@ -491,6 +539,17 @@ for (let t = 0; t <= 14; t++) {
     }
     BAND_CACHE[t * 14 + r] = v / tot;
   }
+}
+const leafW = (): number => 0.5;
+function expectedDiffP(t: number, r: number, p: number): number {
+  let v = 0;
+  let c = Math.pow(1 - p, r);
+  for (let k = 0; k <= r; k++) {
+    const tt = Math.min(13, t + k);
+    v += c * (TRICK_POINTS[tt] - TRICK_POINTS[13 - tt]);
+    c = (c * (r - k) * p) / ((k + 1) * (1 - p));
+  }
+  return v;
 }
 function bandValue(t: number, r: number): number {
   return BAND_CACHE[Math.min(14, t) * 14 + Math.max(0, Math.min(13, r))];
@@ -716,6 +775,7 @@ export function chooseInhumanAction(view: PlayerView, rng: () => number, opts: I
     samples++;
     return true;
   };
+  if (remaining > exactTricks()) return rolloutChoice(view, me, actions, sm, rng, budget, opts);
   // an unconditional shallow sample guarantees an answer
   sample(1, true);
   for (;;) {
@@ -742,5 +802,45 @@ export function chooseInhumanAction(view: PlayerView, rng: () => number, opts: I
   }
   let best = 0;
   for (let i = 1; i < actions.length; i++) if (sums[i] > sums[best] + 1e-9) best = i;
+  return actions[best];
+}
+
+/** Positions with at most this many tricks left are solved exactly (alpha-beta over sampled deals); earlier ones use many rollouts. */
+const exactTricks = (): number => 5;
+
+/** Many determinized rollouts over deals consistent with everything public (voids, known cards, pile size), plus the normal-level estimate. */
+function rolloutChoice(view: PlayerView, me: number, actions: Action[], sm: Sampler, rng: () => number, budget: number, opts: InhumanOptions): Action {
+  const opp = 1 - me;
+  const maxMoves = Math.round((opts.maxNodes ?? budget * 3000) / 10);
+  const start = nowMs();
+  const sums = new Array<number>(actions.length).fill(0);
+  const maxSamples = opts.maxSamples ?? 100000;
+  let moves = 0;
+  let samples = 0;
+  do {
+    const { opp: oh, pile } = deal(sm, rng);
+    const oppHand = sortHand(oh.map(cardOf));
+    const pl = pile.map(cardOf);
+    for (let a = 0; a < actions.length; a++) {
+      const s = buildState(view, oppHand, pl);
+      applyMut(s, me, actions[a], null);
+      let guard = 0;
+      while (s.phase === "play" && guard++ < 60) {
+        applyMut(s, s.turn, fastAction(s), null);
+        moves++;
+      }
+      const lr = s.lastRound;
+      sums[a] += lr ? lr.scores[me] - lr.scores[opp] : 0;
+    }
+    samples++;
+  } while (nowMs() - start < budget && moves < maxMoves && samples < maxSamples);
+  const normal = scoreActions(ctxFromView(view), actions);
+  let best = 0;
+  let bestV = -Infinity;
+  for (let a = 0; a < actions.length; a++) {
+    const v = sums[a] / samples + 0.5 * normal[a];
+    if (v > bestV) { bestV = v; best = a; }
+  }
+  if (opts.stats) { opts.stats.samples = samples; opts.stats.depth = 99; opts.stats.nodes = moves * 10; }
   return actions[best];
 }

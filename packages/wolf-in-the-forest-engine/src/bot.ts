@@ -79,7 +79,7 @@ for (let t = 0; t <= 14; t++) {
 
 // ---------------------------------------------------------------- normal estimate
 
-interface Ctx {
+export interface Ctx {
   seat: number;
   hand: Card[];
   decree: Card;
@@ -91,7 +91,7 @@ interface Ctx {
   led: Card | null;
 }
 
-function ctxFromView(view: PlayerView): Ctx {
+export function ctxFromView(view: PlayerView): Ctx {
   const seat = view.viewer as number;
   const played = new Uint8Array(33);
   for (const c of view.played) played[cidx(c)] = 1;
@@ -163,7 +163,7 @@ function bestSwapValue(c: Ctx, hand: Card[], plays: TrickPlay[]): { card: Card |
   return best;
 }
 
-function scoreActions(c: Ctx, actions: Action[]): number[] {
+export function scoreActions(c: Ctx, actions: Action[]): number[] {
   return actions.map((a) => {
     if (a.type === "swap") {
       const nh = a.card ? sortHand([...c.hand.filter((x) => !same(x, a.card as Card)), c.decree]) : c.hand;
@@ -187,7 +187,7 @@ function scoreActions(c: Ctx, actions: Action[]): number[] {
 // ---------------------------------------------------------------- hard: determinized rollouts
 
 /** Cheap band-targeting policy for rollouts (works on full state). */
-function fastAction(s: GameState): Action {
+export function fastAction(s: GameState): Action {
   const seat = s.turn;
   const p = s.players[seat];
   const hand = p.hand;
@@ -230,7 +230,7 @@ function fastAction(s: GameState): Action {
   return { type: "play", card: pick };
 }
 
-function buildState(view: PlayerView, oppHand: Card[], pile: Card[]): GameState {
+export function buildState(view: PlayerView, oppHand: Card[], pile: Card[]): GameState {
   const me = view.viewer as number;
   const players = view.seats.map((sv, i) => ({
     hand: i === me ? (sv.hand as Card[]).map((c) => ({ ...c })) : oppHand.map((c) => ({ ...c })),
