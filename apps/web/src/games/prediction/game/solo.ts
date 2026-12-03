@@ -2,6 +2,8 @@ import {
   apply as applyAction, botDelayMs, chooseBotAction, newGame, nextRound as startNextRound, viewFor,
   type Action, type BotLevel, type GameEvent, type GameState, type PlayerCount, type PlayerView, type SeatInfo,
 } from "@cgo/prediction-engine";
+import { CLIENT_BOT_BUDGET_MS } from "@cgo/prediction-engine";
+import { BotRunner } from "../../../shared/botRunner";
 import { getName } from "../../../shared/playerId";
 import { Emitter, type GameController, type Update } from "./controller";
 
@@ -21,6 +23,7 @@ export class SoloGame extends Emitter implements GameController {
   private disposed = false;
   private lastEvents: GameEvent[] = [];
   private lastActorBot = false;
+  private runner = new BotRunner<PlayerView, Action, BotLevel>(() => new Worker(new URL("./bot.worker.ts", import.meta.url), { type: "module" }));
 
   constructor(public level: BotLevel, public numPlayers: PlayerCount) {
     super();
@@ -63,7 +66,9 @@ export class SoloGame extends Emitter implements GameController {
     const s = this.state;
     if ((s.phase === "play" || s.phase === "bet") && s.turn !== 0) {
       const seat = s.turn;
-      this.after(botDelayMs(this.lastEvents, this.lastActorBot), () => this.botAct(seat));
+      const delay = botDelayMs(this.lastEvents, this.lastActorBot);
+      if (this.level === "hard" || this.level === "inhuman") this.strongBot(seat, delay);
+      else this.after(delay, () => this.botAct(seat));
     } else if (s.phase === "roundEnd") {
       this.nextRoundAt = Date.now() + 20000;
       this.after(20000, () => this.nextRound());
@@ -71,11 +76,26 @@ export class SoloGame extends Emitter implements GameController {
     }
   }
 
+  /** hard/inhuman: search in a Web Worker while the move animation delay runs; apply at max(done, delay). */
+  private strongBot(seat: number, delay: number) {
+    const s = this.state;
+    const version = s.version;
+    const level = this.level;
+    const started = Date.now();
+    this.runner.choose(viewFor(s, seat), level, CLIENT_BOT_BUDGET_MS[level as "hard" | "inhuman"]).then(
+      (action) => this.after(Math.max(0, started + delay - Date.now()), () => {
+        if (this.state.version !== version) return;
+        try { this.apply(seat, action); } catch (e) { console.error("bot failed", e); }
+      }),
+      () => this.after(Math.max(0, started + delay - Date.now()), () => { if (this.state.version === version) this.botAct(seat); }),
+    );
+  }
+
   private botAct(seat: number) {
     const s = this.state;
     if (!((s.phase === "play" || s.phase === "bet") && s.turn === seat)) return;
     try {
-      this.apply(seat, chooseBotAction(viewFor(s, seat), this.level));
+      this.apply(seat, chooseBotAction(viewFor(s, seat), this.level === "inhuman" ? "hard" : this.level));
     } catch (e) { console.error("bot failed", e); }
   }
 
@@ -108,5 +128,5 @@ export class SoloGame extends Emitter implements GameController {
     this.startGame();
   }
 
-  dispose() { this.disposed = true; this.timers.forEach(clearTimeout); this.timers.clear(); }
+  dispose() { this.disposed = true; this.runner.dispose(); this.timers.forEach(clearTimeout); this.timers.clear(); }
 }

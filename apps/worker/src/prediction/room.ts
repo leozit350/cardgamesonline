@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { ANIM_MS, SUPPORTED_PLAYER_COUNTS, betCardsFor, botDelayMs, isPlayerCount, apply as applyAction, chooseBotAction, newGame as createGame, legalActions, nextRound as startNextRound, viewFor } from "@cgo/prediction-engine";
+import { ANIM_MS, SUPPORTED_PLAYER_COUNTS, betCardsFor, botDelayMs, isPlayerCount, apply as applyAction, chooseBotAction, newGame as createGame, CLIENT_BOT_BUDGET_MS, isLegal as isLegalAction, legalActions, nextRound as startNextRound, viewFor } from "@cgo/prediction-engine";
 import type { BotLevel, PlayerCount, Action, ApplyResult, ClientMsg, GameEvent, GameState, RoomInfo, SeatInfo, ServerMsg } from "@cgo/prediction-engine";
 import type { Env } from "../env";
 import type { LobbySummary } from "./lobby";
@@ -19,7 +19,7 @@ interface SeatRec {
   name: string;
   /** Human's id. Kept while a bot holds the seat after a disconnect takeover, so they can reclaim it. */
   playerId: string | null;
-  botLevel: "easy" | "normal" | "hard";
+  botLevel: BotLevel;
   /** Private rooms: this human passed the away timeout (AFK or disconnected); others may continue without them. */
   away?: boolean;
 }
@@ -40,7 +40,8 @@ interface Meta {
   timers: Timer[];
   nextVotes: number[];
 }
-interface Att { hello: boolean; playerId: string; name: string; seat: number | null }
+interface Att { hello: boolean; playerId: string; name: string; seat: number | null; canBot?: boolean }
+interface PendingBot { seat: number; v: number; pid: string }
 
 export interface InitOpts {
   code: string;
@@ -89,6 +90,9 @@ export class PredictionRoom extends DurableObject<Env> {
   /** What the clients are animating now; sets how long bots wait (not persisted: falls back to a default beat). */
   private lastEvents: GameEvent[] | null = null;
   private lastActorWasBot = false;
+  /** A delegated (hard/inhuman) bot move requested from a client; in memory only, the fallback timer covers loss. */
+  private pendingBot: PendingBot | null = null;
+  private lastDriver: string | null = null;
   /** A human just arrived at a round nobody has played in yet: no bot moves before this time (the deal animation plays first). */
   private dealHoldUntil = 0;
 
@@ -218,6 +222,7 @@ export class PredictionRoom extends DurableObject<Env> {
     if (msg.t === "ping") return this.send(ws, { t: "pong" });
     if (msg.t === "hello") return this.hello(ws, a, msg);
     if (!a.hello) return this.err(ws, "hello_required", "Send hello first");
+    if (msg.t === "botAction") return this.botAction(ws, a, msg);
 
     switch (msg.t) {
       case "sit": {
@@ -256,7 +261,7 @@ export class PredictionRoom extends DurableObject<Env> {
         }
         if (n === undefined && lv === undefined) return this.err(ws, "bad_config", "Nothing to change");
         if (n !== undefined && !isPlayerCount(n)) return this.err(ws, "bad_config", `numPlayers must be one of ${SUPPORTED_PLAYER_COUNTS.join(", ")}`);
-        if (lv !== undefined && lv !== "easy" && lv !== "normal" && lv !== "hard") return this.err(ws, "bad_config", "botLevel must be easy, normal or hard");
+        if (lv !== undefined && lv !== "easy" && lv !== "normal" && lv !== "hard" && lv !== "inhuman") return this.err(ws, "bad_config", "botLevel must be easy, normal, hard or inhuman");
         if (n !== undefined && !this.resize(n)) return this.err(ws, "too_many_players", "Too many players seated for that size");
         if (lv !== undefined) { m.botLevel = lv; for (const x of m.seats) if (x.kind === "bot") x.botLevel = lv; }
         this.afterSeatChange();
@@ -392,7 +397,7 @@ export class PredictionRoom extends DurableObject<Env> {
     }
     m.reservations = m.reservations.filter((r) => r.playerId !== pid);
     if (seat !== null) this.seatHuman(seat, pid, name);
-    const att: Att = { hello: true, playerId: pid, name, seat };
+    const att: Att = { hello: true, playerId: pid, name, seat, ...(msg.canBot === true ? { canBot: true } : {}) };
     ws.serializeAttachment(att);
     if (m.hostId === null && seat !== null) m.hostId = pid;
 
@@ -554,14 +559,73 @@ export class PredictionRoom extends DurableObject<Env> {
     const s = this.state;
     if (seat < 0 || !s) return;
     const level = this.meta!.seats[seat].botLevel;
+    const serverLevel = level === "easy" ? "easy" : "normal"; // hard and inhuman are computed by clients (see requestBot)
+    this.pendingBot = null;
     let res: ApplyResult | null = null;
     try {
-      res = applyAction(s, seat, chooseBotAction(viewFor(s, seat), level, Math.random, { budgetMs: 3 }));
+      res = applyAction(s, seat, chooseBotAction(viewFor(s, seat), serverLevel, Math.random));
     } catch (e) {
       console.error("bot action failed, falling back", e);
       try { res = applyAction(s, seat, legalActions(s, seat)[0]); } catch (e2) { console.error("bot fallback failed", e2); }
     }
     if (res) this.applyResult(res);
+  }
+
+  // ------------------------------------------------------------ delegated bots
+
+  private isDelegated(level: BotLevel): level is "hard" | "inhuman" {
+    return level === "hard" || level === "inhuman";
+  }
+
+  /** A connected, seated, present human whose browser can compute bot moves. */
+  private pickDriver(): WebSocket | null {
+    const m = this.meta!;
+    const cands: { ws: WebSocket; a: Att }[] = [];
+    for (const w of this.openSockets()) {
+      const a = this.att(w);
+      if (!a.hello || !a.canBot || a.seat === null) continue;
+      const x = m.seats[a.seat];
+      if (!x || x.kind !== "human" || x.away || x.playerId !== a.playerId) continue;
+      cands.push({ ws: w, a });
+    }
+    if (!cands.length) return null;
+    const prev = cands.find((c) => c.a.playerId === this.lastDriver);
+    const pick = prev ?? cands.reduce((p, c) => (c.a.seat! < p.a.seat! ? c : p));
+    this.lastDriver = pick.a.playerId;
+    return pick.ws;
+  }
+
+  /** Ask a client to compute the move of the bot on the clock. Returns true when a request went out. */
+  private requestBot(seat: number, delayMs: number): boolean {
+    const s = this.state, m = this.meta;
+    if (!s || !m) return false;
+    const level = m.seats[seat].botLevel;
+    if (!this.isDelegated(level)) return false;
+    const w = this.pickDriver();
+    if (!w) return false;
+    const pid = this.att(w).playerId;
+    try {
+      this.send(w, { t: "botTurn", seat, level, view: viewFor(s, seat), delayMs });
+    } catch { return false; }
+    this.pendingBot = { seat, v: s.version, pid };
+    return true;
+  }
+
+  private botAction(ws: WebSocket, a: Att, msg: ClientMsg & { t: "botAction" }) {
+    const s = this.state, m = this.meta, p = this.pendingBot;
+    if (!s || !m || !p) return;
+    try {
+      if (p.pid !== a.playerId || p.seat !== msg.seat || p.v !== s.version || msg.version !== s.version) return;
+      if (this.botSeatToAct() !== msg.seat || !this.isDelegated(m.seats[msg.seat].botLevel)) return;
+      if (!isLegalAction(s, msg.seat, msg.action)) return;
+      const res = applyAction(s, msg.seat, msg.action);
+      this.pendingBot = null;
+      m.timers = m.timers.filter((t) => t.kind !== "bot");
+      this.applyResult(res);
+      this.lastActorWasBot = true;
+    } catch (e) {
+      console.log("botAction ignored", e);
+    }
   }
 
   // ------------------------------------------------------------ timers
@@ -603,13 +667,13 @@ export class PredictionRoom extends DurableObject<Env> {
       if (this.botSeatToAct() >= 0) {
         if (keepBot) this.addTimer(keepBot);
         else {
-          const delay = botDelayMs(this.lastEvents, this.lastActorWasBot);
-          this.addTimer({ kind: "bot", at: now + delay, v: s!.version });
-        }
-        // Deliberate one-off push: never let the first bot move start while a human is still watching the deal.
-        if (s && s.phase === "bet" && s.turnsThisRound === 0 && this.dealHoldUntil > now) {
-          const bt = m.timers.find((t) => t.kind === "bot");
-          if (bt && bt.at < this.dealHoldUntil) bt.at = this.dealHoldUntil;
+          let delay = botDelayMs(this.lastEvents, this.lastActorWasBot);
+          // Deliberate one-off push: never let the first bot move start while a human is still watching the deal.
+          if (s && s.phase === "bet" && s.turnsThisRound === 0 && this.dealHoldUntil > now) delay = Math.max(delay, this.dealHoldUntil - now);
+          const seat = this.botSeatToAct();
+          const lvl = m.seats[seat].botLevel;
+          const delegated = this.isDelegated(lvl) && this.requestBot(seat, delay);
+          this.addTimer({ kind: "bot", at: now + delay + (delegated ? CLIENT_BOT_BUDGET_MS[lvl as "hard" | "inhuman"] + 4000 : 0), v: s!.version });
         }
       }
     } else if (!m.timers.some((t) => t.kind === "idle")) {
