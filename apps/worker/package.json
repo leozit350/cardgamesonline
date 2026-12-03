@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@cgo/frame-0-engine": "*",
+    "@cgo/bazaar-run-engine": "*",
     "@pnp/engine": "*"
   },
   "devDependencies": {

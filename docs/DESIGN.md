@@ -231,6 +231,20 @@ Bot design guidance:
   so there is no CPU budget and no flip phase. Same env overrides as Pick & Play (AFK_FLIP_MS is unused).
 - `apps/worker/scripts/smoke-frame0.mjs` is the smoke test (`BASE` env var).
 
+### Bazaar Run server
+
+- Own Durable Objects `BazaarRoom` / `BazaarLobby` (bindings `BAZAAR_ROOM` / `BAZAAR_LOBBY`,
+  migration `v3`) in `apps/worker/src/bazaar-run/`, copied from the Frame-0 server with the
+  same seats, drop-in, AFK/disconnect takeover, reclaim, bot levels, auto-advance, rematch, chat.
+- Routes: `POST /api/bazaar-run/quickplay`, `GET /api/bazaar-run/lobby`, `POST /api/bazaar-run/rooms`,
+  `GET /api/bazaar-run/rooms/:code`, `GET /api/bazaar-run/rooms/:code/ws`; `GET /api/stats` also
+  returns `games["bazaar-run"]` (omitted if the call fails). `numPlayers` is always 2 (omitted = 2, anything else is a 400).
+- One action per turn (takeGood / takeCamels / exchange / sell), parsed strictly (integer indices
+  in range, no duplicates, known goods). Games are best of 3 by seals: a round end waits for
+  `nextRound` votes or auto-advances, and `holdForDeal()` delays the first bot move of a round
+  with `turnsThisRound === 0` by `ANIM_MS.deal` after a human joins.
+- `apps/worker/scripts/smoke-bazaar.mjs` is the smoke test (`BASE` env var).
+
 ## Web client (Vite + Preact, GitHub Pages)
 
 - `VITE_SERVER_URL` env var for the worker base URL (default `http://localhost:8787`).
