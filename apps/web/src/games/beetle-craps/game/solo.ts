@@ -1,7 +1,8 @@
 import {
-  apply as applyAction, botDelayMs, chooseBotAction, newGame, rematch as createRematch, viewFor,
+  CLIENT_BOT_BUDGET_MS, apply as applyAction, botDelayMs, chooseBotAction, newGame, rematch as createRematch, viewFor,
   type Action, type BotLevel, type GameEvent, type GameState, type PlayerCount, type PlayerView, type SeatInfo,
 } from "@cgo/beetle-craps-engine";
+import { BotRunner } from "../../../shared/botRunner";
 import { getName } from "../../../shared/playerId";
 import { Emitter, type GameController, type Update } from "./controller";
 
@@ -17,6 +18,7 @@ export class SoloGame extends Emitter implements GameController {
   state!: GameState;
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private disposed = false;
+  private runner = new BotRunner<PlayerView, Action, BotLevel>(() => new Worker(new URL("./bot.worker.ts", import.meta.url), { type: "module" }));
   private lastEvents: GameEvent[] = [];
   private lastActorBot = false;
 
@@ -60,15 +62,35 @@ export class SoloGame extends Emitter implements GameController {
     const s = this.state;
     if (s.phase !== "gameOver" && s.turn !== 0) {
       const seat = s.turn;
-      this.after(botDelayMs(this.lastEvents, this.lastActorBot), () => this.botAct(seat));
+      const delay = botDelayMs(this.lastEvents, this.lastActorBot);
+      if (this.level === "hard" || this.level === "inhuman") {
+        // Compute off the main thread, in parallel with the animation delay; apply at max(done, delay).
+        const version = s.version;
+        const level = this.level;
+        const until = Date.now() + delay;
+        this.runner.choose(viewFor(s, seat), level, CLIENT_BOT_BUDGET_MS[level]).then((action) => {
+          const wait = Math.max(0, until - Date.now());
+          this.after(wait, () => {
+            if (this.state.version !== version || this.state.phase === "gameOver" || this.state.turn !== seat) return;
+            try { this.apply(seat, action); } catch (e) { console.error("bot failed", e); }
+          });
+        }).catch(() => {
+          // Worker failed: fall back to a cheap move so the game never stalls.
+          this.after(Math.max(0, until - Date.now()), () => {
+            if (this.state.version === version) this.botAct(seat, "normal");
+          });
+        });
+        return;
+      }
+      this.after(delay, () => this.botAct(seat));
     }
   }
 
-  private botAct(seat: number) {
+  private botAct(seat: number, level: BotLevel = this.level) {
     const s = this.state;
     if (s.phase === "gameOver" || s.turn !== seat) return;
     try {
-      this.apply(seat, chooseBotAction(viewFor(s, seat), this.level));
+      this.apply(seat, chooseBotAction(viewFor(s, seat), level));
     } catch (e) { console.error("bot failed", e); }
   }
 
@@ -93,5 +115,5 @@ export class SoloGame extends Emitter implements GameController {
     this.startGame();
   }
 
-  dispose() { this.disposed = true; this.timers.forEach(clearTimeout); this.timers.clear(); }
+  dispose() { this.disposed = true; this.runner.dispose(); this.timers.forEach(clearTimeout); this.timers.clear(); }
 }

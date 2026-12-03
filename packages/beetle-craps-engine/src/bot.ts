@@ -18,8 +18,13 @@
 
 import type { Action, PlayerView, ChainStep } from "./types";
 import { LOSE_AT, NUM_TYPES } from "./playerCounts";
+import { chooseInhuman } from "./inhuman";
 
-export type BotLevel = "easy" | "normal" | "hard";
+export type BotLevel = "easy" | "normal" | "hard" | "inhuman";
+type BaseLevel = "easy" | "normal" | "hard";
+
+/** Think-time (ms) for the strong levels when they run in a player's browser (see the worker's delegation). */
+export const CLIENT_BOT_BUDGET_MS = { hard: 20, inhuman: 400 } as const;
 
 type Rng = () => number;
 export interface BotOptions {
@@ -35,7 +40,7 @@ interface Params {
   randomChance: number;
   aggression: number; // value of hurting someone else relative to avoiding harm
 }
-const PARAMS: Record<BotLevel, Params> = {
+const PARAMS: Record<BaseLevel, Params> = {
   easy: { gamma: 0.4, history: false, modelReceiver: false, temp: 0.3, beliefNoise: 0.25, randomChance: 0.12, aggression: 0.3 },
   normal: { gamma: 0.7, history: false, modelReceiver: false, temp: 0.02, beliefNoise: 0, randomChance: 0, aggression: 0.5 },
   hard: { gamma: 1, history: true, modelReceiver: true, temp: 0.04, beliefNoise: 0, randomChance: 0, aggression: 0.6 },
@@ -53,7 +58,7 @@ interface Ctx {
   honest: number[]; // per seat: estimated P(a claim by them is true)
 }
 
-function buildCtx(v: PlayerView, level: BotLevel, rng: Rng): Ctx {
+function buildCtx(v: PlayerView, level: BaseLevel, rng: Rng): Ctx {
   const me = v.viewer as number;
   const P = PARAMS[level];
   const mine = new Array(NUM_TYPES).fill(0);
@@ -177,8 +182,10 @@ function giveOptions(c: Ctx, x: number, targets: number[], chain: readonly Chain
   return out;
 }
 
-export function chooseBotAction(view: PlayerView, level: BotLevel, rng: Rng = Math.random, _opts: BotOptions = {}): Action {
+export function chooseBotAction(view: PlayerView, botLevel: BotLevel, rng: Rng = Math.random, botOpts: BotOptions = {}): Action {
   if (view.viewer === null) throw new Error("bots need a seat");
+  if (botLevel === "inhuman") return chooseInhuman(view, rng, botOpts);
+  const level: BaseLevel = botLevel;
   const c = buildCtx(view, level, rng);
   const me = c.me;
   const n = c.n;

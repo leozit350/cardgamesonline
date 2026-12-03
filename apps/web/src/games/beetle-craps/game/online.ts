@@ -1,4 +1,5 @@
-import type { Action, BotLevel, ClientMsg, PlayerCount, PlayerView, RoomInfo, SeatInfo, ServerMsg } from "@cgo/beetle-craps-engine";
+import { CLIENT_BOT_BUDGET_MS, type Action, type BotLevel, type ClientMsg, type PlayerCount, type PlayerView, type RoomInfo, type SeatInfo, type ServerMsg } from "@cgo/beetle-craps-engine";
+import { BotRunner } from "../../../shared/botRunner";
 import { Connection } from "../../../shared/net";
 import { getName, getPlayerId } from "../../../shared/playerId";
 import { Emitter, type GameController, type Update } from "./controller";
@@ -16,10 +17,14 @@ export class OnlineGame extends Emitter implements GameController {
   /** When the last room message arrived (afkInMs is relative to it). */
   roomAt = 0;
   private conn: Connection<ServerMsg, ClientMsg>;
+  /** Computes bot moves the server delegated to this browser (botTurn). */
+  private runner = new BotRunner<PlayerView, Action, BotLevel>(() => new Worker(new URL("./bot.worker.ts", import.meta.url), { type: "module" }));
+  private botJob = 0;
+  private disposed = false;
 
   constructor(public code: string) {
     super();
-    this.conn = new Connection<ServerMsg, ClientMsg>(`/api/beetle-craps/rooms/${encodeURIComponent(code)}/ws`, () => ({ t: "hello", playerId: getPlayerId(), name: getName() }), (m) => this.onMsg(m), (s) => {
+    this.conn = new Connection<ServerMsg, ClientMsg>(`/api/beetle-craps/rooms/${encodeURIComponent(code)}/ws`, () => ({ t: "hello", playerId: getPlayerId(), name: getName(), canBot: true }), (m) => this.onMsg(m), (s) => {
       this.connected = s === "open";
       this.emit();
     });
@@ -53,11 +58,27 @@ export class OnlineGame extends Emitter implements GameController {
           setTimeout(() => { if (this.lastError === m.message) { this.lastError = null; this.emit(); } }, 4000);
         }
         break;
+      case "botTurn":
+        this.runBot(m.seat, m.level as BotLevel, m.view, m.delayMs);
+        return; // never touches this player's own view or UI
       case "chat":
       case "pong":
         return;
     }
     this.emit();
+  }
+
+  private runBot(seat: number, level: BotLevel, view: PlayerView, delayMs: number) {
+    const job = ++this.botJob;
+    const until = Date.now() + delayMs;
+    const budget = level === "inhuman" ? CLIENT_BOT_BUDGET_MS.inhuman : CLIENT_BOT_BUDGET_MS.hard;
+    this.runner.choose(view, level, budget).then(async (action) => {
+      const wait = until - Date.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      if (this.disposed || job !== this.botJob) return; // a newer botTurn arrived
+      if (this.view && this.view.version > view.version) return; // the game moved on
+      this.conn.send({ t: "botAction", seat, action, version: view.version });
+    }).catch(() => { /* the server's fallback timer plays the move */ });
   }
 
   sit(seat: number) { this.conn.send({ t: "sit", seat }); }
@@ -74,5 +95,5 @@ export class OnlineGame extends Emitter implements GameController {
   start() { this.conn.send({ t: "start" }); }
   send(action: Action) { return this.conn.send({ t: "action", action, version: this.view?.version ?? 0 }); }
   rematch() { this.conn.send({ t: "rematch" }); }
-  dispose() { this.conn.close(); }
+  dispose() { this.disposed = true; this.runner.dispose(); this.conn.close(); }
 }
