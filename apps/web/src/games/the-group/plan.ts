@@ -89,8 +89,9 @@ export function buildPlan(events: GameEvent[], oldV: PlayerView | null, v: Playe
     } else if (e.type === "signalDone" && v.signal) {
       const fl: SFly[] = [];
       const hide: string[] = [];
+      const step = v.signal.direction === "right" ? n - 1 : 1;
       for (let s = 0; s < n; s++) {
-        const nx = (s + 1) % n;
+        const nx = (s + step) % n;
         if (s === bottom && v.viewer !== null && oldV && handOf(s)) {
           const old = oldV.seats[s].hand ?? [];
           const sent: Card | null = v.signal.sent;
@@ -106,7 +107,7 @@ export function buildPlan(events: GameEvent[], oldV: PlayerView | null, v: Playe
           fl.push({ face: back, segs: [{ from: `hp:${s}`, to: `hp:${nx}`, dur: 560, arc: 24 }] });
         }
       }
-      groups.push({ fl, hide, text: "Everyone passed a card to the left" });
+      groups.push({ fl, hide, text: `Everyone passed a card to the ${v.signal.direction ?? "left"}` });
     } else if (e.type === "communicate") {
       const hand = handOf(e.seat);
       const idx = hand ? hand.findIndex((c) => c.id === e.card.id) : -1;

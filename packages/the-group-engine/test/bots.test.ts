@@ -2,7 +2,7 @@ declare const console: { log(...a: unknown[]): void };
 declare const process: { env: Record<string, string | undefined> };
 declare const performance: { now(): number };
 import { describe, expect, it } from "vitest";
-import { apply, chooseBotAction, isLegal, mulberry32, newGame, viewFor, type BotLevel, type GameState, type PlayerCount } from "../src";
+import { TASK_CATALOG, apply, chooseBotAction, dealIsDead, isLegal, mulberry32, newGame, seatsToAct, viewFor, type BotLevel, type GameState, type PlayerCount } from "../src";
 
 /** Plays one mission to its end with bots; throws on an illegal bot action. */
 function driveMission(start: GameState, levels: BotLevel[], rng: () => number, opts?: { budgetMs?: number }, stats?: { comms: number; signals: number; decisions: number; maxMs: number; totalMs: number }): GameState {
@@ -11,6 +11,7 @@ function driveMission(start: GameState, levels: BotLevel[], rng: () => number, o
     if (step > 3000) throw new Error("mission did not terminate");
     let seat = state.turn;
     if (state.phase === "signal" && state.signal!.step === "pass") seat = state.signal!.picks.findIndex((p) => p === null);
+    if (state.phase === "predict") seat = seatsToAct(state)[0];
     const t0 = performance.now();
     const action = chooseBotAction(viewFor(state, seat), levels[seat], rng, opts);
     const dt = performance.now() - t0;
@@ -18,7 +19,7 @@ function driveMission(start: GameState, levels: BotLevel[], rng: () => number, o
     if (stats) {
       stats.decisions++;
       if (action.type === "communicate") stats.comms++;
-      if (action.type === "callSignal") stats.signals++;
+      if (action.type === "signalVote" && action.choice !== "none") stats.signals++;
       if (state.phase === "play" && levels[seat] === "hard") {
         stats.maxMs = Math.max(stats.maxMs, dt);
         stats.totalMs += dt;
@@ -41,6 +42,21 @@ function successRate(level: BotLevel, n: PlayerCount, mission: number, games: nu
 
 const LEVELS: BotLevel[] = ["easy", "normal", "hard"];
 
+/** A mission with exactly one task, owned by `owner`, played to its end by bots at `level`. */
+function singleTaskMission(taskId: string, n: PlayerCount, seed: number, level: BotLevel): GameState {
+  const def = TASK_CATALOG.find((t) => t.id === taskId)!;
+  for (let k = 0; k < 40; k++) {
+    const base = newGame({ numPlayers: n, seed: seed + k * 7, mode: "free", mission: 1, targetDifficulty: 1 }).state;
+    if (dealIsDead([def.spec], base.hands)) continue;
+    const barred = ["moreThanCaptain", "fewerThanCaptain", "sameAsCaptain"].includes(def.spec.kind) || (def.spec.kind === "exactTrumps" && def.spec.n === 0);
+    const owner = barred ? (base.captain + 1) % n : seed % n;
+    const s: GameState = { ...base, tasks: [{ id: taskId, owner, status: "pending", ...(def.spec.kind === "predict" ? { prediction: null } : {}) }], phase: "signal", turn: base.captain,
+      signal: { step: "vote", votes: Array(n).fill(null), direction: null, used: false, picks: Array(n).fill(null), received: Array(n).fill(null) } };
+    return driveMission(s, Array(n).fill(level), mulberry32(seed), { budgetMs: 2 });
+  }
+  throw new Error("no playable deal");
+}
+
 describe("bots", () => {
   it("finish missions at every level and player count without illegal actions", () => {
     for (const level of LEVELS) {
@@ -53,6 +69,34 @@ describe("bots", () => {
           }
         }
       }
+    }
+  });
+
+  it("finish a one-task mission for every task in the catalog, at every player count", () => {
+    for (const def of TASK_CATALOG) {
+      for (const n of [3, 4, 5] as const) {
+        if (def.difficulty[n] === undefined) continue;
+        const end = singleTaskMission(def.id, n, 11 + n, "normal");
+        expect(end.phase, def.id).toBe("missionEnd");
+      }
+    }
+  });
+
+  it("easy and hard bots also handle one task of each kind", () => {
+    const seen = new Set<string>();
+    for (const def of TASK_CATALOG) {
+      if (seen.has(def.spec.kind)) continue;
+      seen.add(def.spec.kind);
+      const n: PlayerCount = def.difficulty[4] !== undefined ? 4 : 5;
+      for (const level of ["easy", "hard"] as const) expect(singleTaskMission(def.id, n, 5, level).phase, `${def.id} ${level}`).toBe("missionEnd");
+    }
+  });
+
+  it("predict tasks: bots announce a number and the mission goes on", () => {
+    for (const id of ["predict-open", "predict-hidden"]) {
+      const end = singleTaskMission(id, 4, 9, "normal");
+      expect(end.tasks[0].prediction).not.toBeNull();
+      expect(end.phase).toBe("missionEnd");
     }
   });
 

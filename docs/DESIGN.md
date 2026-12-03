@@ -415,6 +415,109 @@ the most exactly-correct predictions, otherwise the victory is shared.
 - `GET /api/lobby` -> `{ joinable, playersOnline }` (served by the Lobby DO, no per-room calls) drives the
   Home page's Quick play label.
 
+## The Group rules (authoritative for `packages/the-group-engine`)
+
+Cooperative trick-taking for 3-5 players: the whole table wins a mission or loses it. This is an unofficial
+recreation of the rules of a published cooperative trick-taking game; every task text, the task catalog's
+difficulty numbers and the 30-mission campaign are our own.
+
+**Cards.** 40 cards: four colours (pink, blue, green, yellow) numbered 1-9 and four *summit* cards (trumps)
+numbered 1-4. A summit card always beats a colour card; the highest summit in a trick wins it, otherwise the
+highest card of the colour led wins. A card led must be followed by every player who can (summit cards are a
+suit like any other: a led summit must be followed). A player without the led suit may play anything. Only
+following cards can win, apart from summit cards. A trick winner leads the next trick; the captain leads
+the first one. A player is never forced to win.
+
+**Deal.** All cards are dealt, 10 each for 4 players, 8 each for 5. With 3 players one random player gets 14
+cards, the others 13; only 13 tricks are played, so that player ends the mission with one unplayed card
+(any of their choice; if it is the summit 4, it simply never wins anything). The UI tags the seat. The holder
+of summit 4 is the **captain** for the attempt. If the dealt cards make a summit task unplayable for every
+possible owner (see "Redeal"), the cards are shuffled and dealt again; the tasks stay and no attempt is counted.
+
+**Tasks and the offer.** A mission has a *target difficulty* (campaign: table in `missions.ts`, free play: chosen).
+Tasks are drawn at random until their difficulty values (1-6, per player count) add up exactly to it. No task
+repeats. The offer must be playable (see "Conflicts"). Task cards apply only to the player who takes them.
+
+**Task draft** (phase `draft`). Starting with the captain and going clockwise, each player takes one task; the
+captain keeps going round again if tasks remain, so players may hold different numbers of tasks. The captain
+may not take a *captain-comparison* task (more/fewer/same tricks as the captain) nor "win no summit cards"
+(he holds the 4): if only such tasks are left he must still take one. **Passing:** only when the offer has
+*fewer tasks than players* may a player pass (the captain too), and only while enough players remain behind
+him in this round to take all remaining tasks: after one round every task must be taken. With as many tasks as
+players or more nobody may pass. (Rulebook p.9-10.) The `captainExtra` modifier makes the captain pick twice in
+a row and disables passing for that draft.
+
+**Distress signal** (phase `signal`, after the draft, before any communication). It is a joint decision:
+players vote in turn order starting with the captain, each choosing *no*, *left* or *right*. A single *no* ends
+the vote, no signal. Later voters can only join the direction already voted. If every seat votes the same
+direction, everybody passes one non-summit card from their hand to the neighbour on that side (simultaneously and
+hidden; "left" is the next seat clockwise). Cost (rulebook p.14-15): the first time it is agreed in a mission,
+the token becomes *active* and the mission's logbook entry gets one extra attempt (`result.attempts = tries
+used + 1`). The token stays active for the whole mission, over failed attempts; at the start of each later
+attempt the vote is repeated (all pass or nobody), and then it costs nothing more. It is cleared when the
+mission is won.
+
+**Predictions** (phase `predict`, only when a *predict* task is in play, after the signal so a passed card
+counts). Each owner enters a whole number 0..number of tricks. An *open* prediction is announced to everybody, a
+*hidden* one only shows that it has been made (the number is revealed at mission end). The task succeeds only
+with exactly that many tricks. Communication is already allowed in this phase.
+
+**Communication** (rulebook p.5-7). Once per player and attempt, after the task draft and the signal, only
+while no card is in the current trick: show a colour card from the hand (never a summit) and say it is the
+*highest*, the *lowest* or the *only* card of its colour in the hand. The statement must be true when made. The
+token's meaning is fixed: later play may make it untrue (the "highest" card becomes the only one) and it is not
+moved. The card stays in the hand and is played normally; a reminder shows that it is "told". The `noComm`
+modifier switches it off for a mission.
+
+**Playing and ending.** After each trick every pending task is evaluated by `evalTask` (generic over the
+task's spec, from public information only). A task is *done* as soon as it can no longer fail and *failed* as
+soon as it can no longer succeed (early failure). A single failed task loses the mission at once; when every
+task is done the mission is won at once, even with cards left. Order tokens (`ordered` modifier) make a task
+fail if it finishes while a lower-numbered task is still open (done together in the same trick is fine).
+
+**After a loss.** The same tasks are kept for the next attempt (rulebook p.11: players choose to keep or redraw)
+by default; the players may press *New tasks* to draw a fresh offer of the same difficulty instead (server
+auto-advance keeps the tasks). The cards are always dealt again and the draft starts over.
+
+**Conflicts in an offer** (rulebook p.13-14). `conflictFlags(a, b)` reports whether two tasks can never both
+be satisfied by different owners (`diff`: the same card, the same trick position, more tricks demanded than
+exist, two "most tricks" tasks, more summit cards demanded than exist) or by one owner (`same`: win a card and
+win none of its colour, win the first trick and win none of the first three, incompatible trick counts). An
+offer is *playable* if no pair has both flags, and a pair that only conflicts across owners is allowed only
+when there are more tasks than players (somebody must hold both). The builder retries until the offer is
+playable and the captain has enough tasks he may take. Bots avoid taking a task that conflicts with one of
+their own or with a task a teammate already holds.
+
+**Redeal conditions** (`dealIsDead`). Summit tasks can be impossible for any owner because of the way the
+summit cards are spread. For each way of grouping the four summit plays into tricks (a seat plays at most one
+card per trick, the holder of the highest summit in a trick takes all of them) we compute what a seat can win;
+a deal where no seat could win exactly the set the task asks for ("exactly n summit cards", "this summit and no
+other", "n tricks with a summit") is redealt. "Win a card with summit k" is also dead when one hand holds both the
+card and the summit k, and "win a card with any summit" when no other hand holds a summit.
+
+**Task kinds** (spec in `types.ts`, text in `catalog.ts`, evaluator in `tasks.ts`; "colour cards" never include
+summit cards; every win/avoid is about cards in tricks the owner wins):
+specific cards (win a card, several, a card with a card, with any summit, a value with a value, a trick with a
+winning card of a value, a card in the last trick); counts (at least / exactly n colour cards of a value, all four
+of a value, at least / exactly n of a colour, one of each colour, a whole colour, none of a colour or two, none of a value or several,
+more of one colour than another, equal counts of two colours overall or within one trick); summit cards (exactly n,
+exactly these and no other, n tricks won with a summit); trick counts (exactly, at least, at most, predictions, more /
+fewer / equal to the captain, more than every other, fewer than every other, more than all others together);
+timing (first, first k, last, first and last, only first, only last, trick k, none of the first k, a run of
+at least n, a streak of exactly n, never twice in a row, never lead with given colours); trick contents (only odd,
+only even, total above, below or within a range, every card above or below a number, all four colours, never win with
+a high card). Totals depend on the player count, so those tasks exist once per count with their own thresholds.
+
+**Difficulty calibration.** `src/difficulty.ts` is generated by `scripts/calibrate.ts`: each task is played alone
+(owner = the seat whose hand suits it best, normal bots, signal and communication enabled) a few hundred times per
+player count; the success rate p maps to 1 (p >= 0.90), 2 (>= 0.75), 3 (>= 0.55), 4 (>= 0.35), 5 (>= 0.18), 6 (>= 0.05);
+tasks below 5 % are not used at that count. The values are therefore estimates of what our bots achieve, not
+copied numbers. Rerun the script (see its header) after changing the bots or the task list.
+
+**Modifiers.** `noComm`, `ordered { count }` (first count tasks carry order tokens) and `captainExtra`, set by the
+campaign table. Not implemented from the original: the real-time, currents, shared-token and volunteer variants,
+and the 2-player ghost-crew variant.
+
 ## The Group server
 
 Cooperative trick-taking, 3-5 players. Durable Objects `GroupRoom` / `GroupLobby` (bindings `GROUP_ROOM` /
@@ -423,14 +526,17 @@ Cooperative trick-taking, 3-5 players. Durable Objects `GroupRoom` / `GroupLobby
 Same structure as Bazaar Run (hibernation, one multiplexed alarm, AFK/takeover/reclaim, chat, spectators)
 with these differences:
 
-- **Turn driver.** Phases: `draft` (seat `turn` takes a task), `signal` (vote seat by seat, then a pass step
-  with `turn` = -1 where every seat must pass a card), `play`, `missionEnd`. During the pass step every human
-  who has not passed has its own AFK timer; bots pass one per alarm after a short delay; a seat taken over by
-  a bot passes as well. Communication is accepted from any human while the trick is empty; bots communicate
+- **Turn driver.** Phases: `draft` (seat `turn` takes a task or passes), `signal` (vote seat by seat; if it is
+  unanimous a pass step follows with `turn` = -1 where every seat must pass a card), `predict` (`turn` = -1; every
+  owner of an open prediction task must enter a number), `play`, `missionEnd`. The engine's `seatsToAct(state)` lists
+  who must act; the room uses it for bots and AFK timers. Every human who still has to act has its own AFK timer;
+  bots act one per alarm after a short delay; a seat taken over by a bot acts as well. A game saved by an older
+  engine version (other task ids / state shape) cannot be resumed and returns to the lobby. Communication is accepted from any human while the trick is empty; bots communicate
   only on their own leading turn (engine decision).
-- **Bots.** One action per alarm, hard bot with `budgetMs: 5` (the engine turns it into a simulated-move cap).
+- **Bots.** One action per alarm, hard bot with `budgetMs: 3` (the engine turns it into a simulated-move cap).
 - **Missions.** After `missionEnd` the server calls `nextMission` after `ADVANCE_MS` (default 10 s; any seated
-  human can send `nextMission` earlier): a win moves to the next campaign mission, a loss retries. It stops
+  human can send `nextMission` earlier, optionally with `newTasks: true` after a loss): a win moves to the next
+campaign mission, a loss retries with the same tasks (auto-advance always keeps them). It stops
   auto-advancing once the campaign is complete. There is no rematch.
 - **Host config (private rooms).** `numPlayers` 3-5 and `mode` only in the lobby; `mission` (campaign) and
   `targetDifficulty` (free) in the lobby or between missions (applied at the next deal); `botLevel` any time.

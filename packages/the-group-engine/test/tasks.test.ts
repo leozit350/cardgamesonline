@@ -13,16 +13,16 @@ function ev(spec: TaskSpec, owner: number, tricks: TrickRecord[], total = 10, ca
 }
 
 describe("catalog", () => {
-  it("has about 60+ tasks, unique ids, difficulties 1-5, and covers every kind", () => {
-    expect(TASK_CATALOG.length).toBeGreaterThanOrEqual(60);
+  it("has 150+ tasks, unique ids, difficulties 1-6, and covers every kind", () => {
+    expect(TASK_CATALOG.length).toBeGreaterThanOrEqual(150);
     expect(new Set(TASK_CATALOG.map((t) => t.id)).size).toBe(TASK_CATALOG.length);
     const kinds = new Set<TaskKind>();
     for (const t of TASK_CATALOG) {
       kinds.add(t.spec.kind);
       expect(Object.keys(t.difficulty).length).toBeGreaterThan(0);
-      for (const d of Object.values(t.difficulty)) expect(d! >= 1 && d! <= 5).toBe(true);
+      for (const d of Object.values(t.difficulty)) expect(d! >= 1 && d! <= 6).toBe(true);
     }
-    expect(kinds.size).toBeGreaterThanOrEqual(25);
+    expect(kinds.size).toBeGreaterThanOrEqual(50);
     for (const n of [3, 4, 5] as const) expect(availableTasks(n).filter((t) => difficultyOf(t, n) === 1).length).toBeGreaterThanOrEqual(3);
   });
   it("never mentions the original game", () => {
@@ -92,7 +92,7 @@ describe("evaluator, one case per kind", () => {
     ["trickBelow done", { kind: "trickBelow", n: 10 }, 1, [T(0, 1, "p1", "p1", "p2", "p3")], "done"],
     ["trickAbove done", { kind: "trickAbove", n: 22 }, 1, [T(0, 1, "p9", "b9", "g9", "y9")], "done"],
     ["trickAbove wrong owner", { kind: "trickAbove", n: 22 }, 1, [T(0, 2, "p9", "b9", "g9", "y9")], "pending"],
-    ["winWithOne done", { kind: "winWithOne" }, 1, [T(0, 1, "p1", "b1", "t1", "g1")], "done"],
+    ["winWithOne done", { kind: "trickWithValue", value: 1 }, 1, [T(0, 1, "p1", "b1", "g1", "y1")], "done"],
     ["fullSuitsTrick done", { kind: "fullSuitsTrick" }, 1, [T(0, 1, "p9", "b1", "g1", "y1")], "done"],
     ["fullSuitsTrick trump", { kind: "fullSuitsTrick" }, 1, [T(0, 1, "p9", "b1", "g1", "t1")], "pending"],
     ["noHighWin failed", { kind: "noHighWin", min: 8 }, 1, [T(0, 1, "p9", "p1", "p2", "p3")], "failed"],

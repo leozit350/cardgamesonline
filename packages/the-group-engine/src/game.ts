@@ -1,9 +1,9 @@
-import type { Action, ApplyResult, Card, Fact, GameConfig, GameEvent, GameState, Modifier, TaskInstance } from "./types";
+import type { Action, ApplyResult, Card, Fact, GameConfig, GameEvent, GameState, Modifier, SignalChoice, TaskInstance } from "./types";
 import { DECK_SIZE, PLAYER_COUNT_RULES, SUITS, SUIT_MAX, isPlayerCount, type PlayerCount } from "./playerCounts";
 import { RuleError, buildDeck, cardById, legalPlays, sortHand, trickWinner, trueFacts } from "./rules";
 import { clone } from "./clone";
 import { makeRng, shuffle } from "./rng";
-import { buildOffer, isCaptainBarred, resolveTasks, taskById } from "./tasks";
+import { buildOffer, dealIsDead, isCaptainBarred, resolveTasks, taskById } from "./tasks";
 import { campaignModifiers, campaignTarget, clampMission, clampTarget } from "./missions";
 
 const TRUMP4_ID = SUITS.length * SUIT_MAX + 3;
@@ -11,6 +11,12 @@ const FACTS: readonly Fact[] = ["highest", "lowest", "only"];
 
 export function hasModifier(state: Pick<GameState, "modifiers">, type: Modifier["type"]): boolean {
   return state.modifiers.some((m) => m.type === type);
+}
+
+interface Carry {
+  /** Retry of a failed mission: keep these tasks (ids and order tokens) instead of drawing new ones. */
+  tasks?: { id: string; order?: number }[];
+  signalActive?: boolean;
 }
 
 function deal(
@@ -21,31 +27,45 @@ function deal(
   campaignComplete: boolean,
   rngState: number,
   version: number,
+  carry: Carry = {},
 ): ApplyResult {
   const rng = makeRng(rngState);
   const n = config.numPlayers;
   const rules = PLAYER_COUNT_RULES[n];
-  const deck = shuffle(buildDeck(), () => rng.next());
-  const extraSeat = Math.floor(rng.next() * n);
-  const hands: Card[][] = [];
-  let pos = 0;
-  for (let i = 0; i < n; i++) {
-    const size = rules.baseHand + (i === extraSeat ? rules.extraCards : 0);
-    hands.push(sortHand(deck.slice(pos, pos + size)));
-    pos += size;
-  }
-  let captain = 0;
-  for (let i = 0; i < n; i++) if (hands[i].some((c) => c.id === TRUMP4_ID)) captain = i;
   const campaign = config.mode === "campaign";
   const target = campaign ? campaignTarget(mission, n) : clampTarget(config.targetDifficulty, n);
   const modifiers = campaign ? campaignModifiers(mission) : [];
-  const offer = buildOffer(n, target, () => rng.next());
   const ord = modifiers.find((m) => m.type === "ordered");
-  const tasks: TaskInstance[] = offer.map((d, i) => {
-    const t: TaskInstance = { id: d.id, owner: null, status: "pending" };
-    if (ord && ord.type === "ordered" && i < ord.count) t.order = i + 1;
-    return t;
-  });
+  const extra = modifiers.some((m) => m.type === "captainExtra") ? 1 : 0;
+  // tasks first: the playing cards are reshuffled until the deal suits them (summit conditions)
+  let tasks: TaskInstance[];
+  if (carry.tasks) tasks = carry.tasks.map((t) => ({ id: t.id, owner: null, status: "pending" as const, ...(t.order !== undefined ? { order: t.order } : {}) }));
+  else {
+    const offer = buildOffer(n, target, () => rng.next(), { total: rules.totalTricks, captainPicks: extra });
+    tasks = offer.map((d, i) => {
+      const t: TaskInstance = { id: d.id, owner: null, status: "pending" };
+      if (ord && ord.type === "ordered" && i < ord.count) t.order = i + 1;
+      return t;
+    });
+  }
+  for (const t of tasks) if (taskById(t.id).spec.kind === "predict") t.prediction = null;
+  const specs = tasks.map((t) => taskById(t.id).spec);
+  let hands: Card[][] = [];
+  let redeals = -1;
+  do {
+    redeals++;
+    const deck = shuffle(buildDeck(), () => rng.next());
+    const extraSeat = Math.floor(rng.next() * n);
+    hands = [];
+    let pos = 0;
+    for (let i = 0; i < n; i++) {
+      const size = rules.baseHand + (i === extraSeat ? rules.extraCards : 0);
+      hands.push(sortHand(deck.slice(pos, pos + size)));
+      pos += size;
+    }
+  } while (redeals < 60 && dealIsDead(specs, hands));
+  let captain = 0;
+  for (let i = 0; i < n; i++) if (hands[i].some((c) => c.id === TRUMP4_ID)) captain = i;
   const state: GameState = {
     config: { ...config },
     mission,
@@ -58,7 +78,9 @@ function deal(
     captain,
     turn: captain,
     leader: captain,
-    draftExtra: modifiers.some((m) => m.type === "captainExtra"),
+    draftExtra: extra > 0,
+    passAllowed: tasks.length < n,
+    signalActive: !!carry.signalActive,
     hands,
     tasks,
     signal: null,
@@ -72,7 +94,7 @@ function deal(
     version,
   };
   const events: GameEvent[] = [
-    { type: "missionStart", mission, attempt, captain, handSizes: hands.map((h) => h.length), modifiers: modifiers.map((m) => ({ ...m })), target, totalTricks: rules.totalTricks },
+    { type: "missionStart", mission, attempt, captain, handSizes: hands.map((h) => h.length), modifiers: modifiers.map((m) => ({ ...m })), target, totalTricks: rules.totalTricks, ...(redeals > 0 ? { redeals } : {}) },
     { type: "taskOffer", tasks: tasks.map((t) => ({ id: t.id, ...(t.order !== undefined ? { order: t.order } : {}) })) },
   ];
   if (tasks.length === 0) startAfterDraft(state, events);
@@ -85,21 +107,33 @@ export function newGame(config: GameConfig): ApplyResult {
   return deal(config, mission, 1, 0, false, config.seed, 0);
 }
 
-/** After a finished mission: a won mission advances the campaign, a lost one is retried with a fresh deal. */
-export function nextMission(state: GameState): ApplyResult {
+/**
+ * After a finished mission: a won mission advances the campaign. A lost one is dealt again; the tasks stay
+ * the same unless `newTasks` asks for fresh ones (the rulebook leaves that choice to the players).
+ */
+export function nextMission(state: GameState, opts: { newTasks?: boolean } = {}): ApplyResult {
   if (state.phase !== "missionEnd" || !state.result) throw new RuleError("bad_phase", "mission is not finished");
   const won = state.result.success;
   const campaign = state.config.mode === "campaign";
   const mission = won && campaign ? Math.min(state.mission + 1, 30) : state.mission;
-  return deal(state.config, mission, won ? 1 : state.attempt + 1, state.completed, state.campaignComplete, state.rngState, state.version + 1);
+  const carry: Carry = won ? {} : { signalActive: state.signalActive, ...(opts.newTasks ? {} : { tasks: state.tasks.map((t) => ({ id: t.id, ...(t.order !== undefined ? { order: t.order } : {}) })) }) };
+  return deal(state.config, mission, won ? 1 : state.attempt + 1, state.completed, state.campaignComplete, state.rngState, state.version + 1, carry);
 }
 
 function startAfterDraft(s: GameState, events: GameEvent[]): void {
   const n = s.config.numPlayers;
   s.phase = "signal";
-  s.signal = { step: "vote", used: false, calledBy: null, picks: Array.from({ length: n }, () => null), received: Array.from({ length: n }, () => null) };
+  s.signal = { step: "vote", votes: Array.from({ length: n }, () => null), direction: null, used: false, picks: Array.from({ length: n }, () => null), received: Array.from({ length: n }, () => null) };
   s.turn = s.captain;
   void events;
+}
+
+/** Once the signal is settled: predict tasks need their numbers first, then the first trick starts. */
+function afterSignal(s: GameState): void {
+  if (s.tasks.some((t) => t.prediction === null)) {
+    s.phase = "predict";
+    s.turn = -1;
+  } else startPlay(s);
 }
 
 function startPlay(s: GameState): void {
@@ -112,7 +146,7 @@ function startPlay(s: GameState): void {
 function endMission(s: GameState, events: GameEvent[], success: boolean, reason: "allDone" | "taskFailed" | "outOfOrder" | "cardsPlayed", failedTask: number | null): void {
   s.phase = "missionEnd";
   s.turn = -1;
-  s.result = { success, reason, failedTask, tricksPlayed: s.tricks.length };
+  s.result = { success, reason, failedTask, tricksPlayed: s.tricks.length, ...(success ? { attempts: s.attempt + (s.signalActive ? 1 : 0) } : {}) };
   if (success) {
     s.completed++;
     if (s.config.mode === "campaign" && s.mission >= 30) s.campaignComplete = true;
@@ -144,21 +178,33 @@ export function apply(prev: GameState, seat: number, action: Action): ApplyResul
       if (s.tasks.every((x) => x.owner !== null)) startAfterDraft(s, events);
       break;
     }
-    case "callSignal":
-    case "skipSignal": {
+    case "passTask": {
+      if (s.phase !== "draft") throw new RuleError("bad_phase", "not drafting");
+      if (s.turn !== seat) throw new RuleError("not_your_turn", "not your turn");
+      if (!canPassTask(s, seat)) throw new RuleError("cannot_pass", "you must take a task");
+      events.push({ type: "taskPassed", seat });
+      s.turn = (seat + 1) % n;
+      break;
+    }
+    case "signalVote": {
       if (s.phase !== "signal" || !s.signal || s.signal.step !== "vote") throw new RuleError("bad_phase", "no signal vote");
       if (s.turn !== seat) throw new RuleError("not_your_turn", "not your turn");
-      if (action.type === "callSignal") {
+      const ch: SignalChoice = action.choice;
+      if (ch !== "none" && ch !== "left" && ch !== "right") throw new RuleError("bad_action", "unknown choice");
+      const earlier = s.signal.votes.find((x) => x !== null && x !== "none");
+      if (ch !== "none" && earlier && earlier !== ch) throw new RuleError("direction", "everyone must pass in the same direction");
+      s.signal.votes[seat] = ch;
+      events.push({ type: "signalVote", seat, choice: ch });
+      if (ch === "none") {
+        events.push({ type: "signalOff" });
+        afterSignal(s);
+      } else if (s.signal.votes.every((x) => x === ch)) {
         s.signal.used = true;
-        s.signal.calledBy = seat;
+        s.signal.direction = ch;
         s.signal.step = "pass";
+        s.signalActive = true;
         s.turn = -1;
-        events.push({ type: "signalCalled", seat });
-      } else {
-        events.push({ type: "signalSkipped", seat });
-        s.turn = (seat + 1) % n;
-        if (s.turn === s.captain) startPlay(s);
-      }
+      } else s.turn = (seat + 1) % n;
       break;
     }
     case "passCard": {
@@ -171,8 +217,9 @@ export function apply(prev: GameState, seat: number, action: Action): ApplyResul
       events.push({ type: "cardPassed", seat });
       if (s.signal.picks.every((p) => p !== null)) {
         const picks = s.signal.picks as number[];
+        const dir = s.signal.direction === "right" ? -1 : 1;
         const newHands = s.hands.map((h, i) => {
-          const from = (i - 1 + n) % n; // seats pass to the left (next seat)
+          const from = (i - dir + n) % n; // the seat that passes to i
           const kept = h.filter((x) => x.id !== picks[i]);
           kept.push(cardById(picks[from]));
           s.signal!.received[i] = picks[from];
@@ -180,13 +227,25 @@ export function apply(prev: GameState, seat: number, action: Action): ApplyResul
         });
         s.hands = newHands;
         s.signal.step = "done";
-        events.push({ type: "signalDone" });
-        startPlay(s);
+        events.push({ type: "signalDone", direction: s.signal.direction ?? "left" });
+        afterSignal(s);
       }
       break;
     }
+    case "predict": {
+      if (s.phase !== "predict") throw new RuleError("bad_phase", "no predictions now");
+      const t = s.tasks[action.taskIndex];
+      if (!t || t.owner !== seat || taskById(t.id).spec.kind !== "predict") throw new RuleError("bad_task", "not your prediction task");
+      if (t.prediction !== null && t.prediction !== undefined) throw new RuleError("already_predicted", "prediction already made");
+      if (!Number.isInteger(action.n) || action.n < 0 || action.n > s.totalTricks) throw new RuleError("bad_prediction", "number of tricks out of range");
+      t.prediction = action.n;
+      const spec = taskById(t.id).spec;
+      events.push({ type: "predicted", seat, taskIndex: action.taskIndex, n: spec.kind === "predict" && spec.hidden ? null : action.n });
+      if (!s.tasks.some((x) => x.prediction === null)) startPlay(s);
+      break;
+    }
     case "communicate": {
-      if (s.phase !== "play") throw new RuleError("bad_phase", "not in play");
+      if (s.phase !== "play" && s.phase !== "predict") throw new RuleError("bad_phase", "not in play");
       if (hasModifier(s, "noComm")) throw new RuleError("no_comm", "communication is disabled in this mission");
       if (s.trick.length > 0) throw new RuleError("trick_started", "communicate before the trick starts");
       if (s.commUsed[seat]) throw new RuleError("comm_used", "communication already used");
@@ -249,10 +308,34 @@ export function apply(prev: GameState, seat: number, action: Action): ApplyResul
   return { state: s, events };
 }
 
+/**
+ * With fewer tasks than players a seat may pass, as long as enough seats come after it in this round to take
+ * every remaining task (all tasks must be taken once everybody has had a turn).
+ */
+export function canPassTask(s: GameState, seat: number): boolean {
+  if (!s.passAllowed || s.draftExtra) return false;
+  const remaining = s.tasks.filter((t) => t.owner === null).length;
+  const after = (s.captain + s.config.numPlayers - seat - 1) % s.config.numPlayers;
+  return remaining <= after;
+}
+
 /** The captain may not take a task he cannot complete unless nothing else is left. */
 function canTake(s: GameState, seat: number, idx: number): boolean {
   if (seat !== s.captain || !isCaptainBarred(taskById(s.tasks[idx].id).spec)) return true;
   return s.tasks.every((t, i) => t.owner !== null || i === idx || isCaptainBarred(taskById(t.id).spec));
+}
+
+/** Seats that must act right now (several during the signal pass step and the prediction step). */
+export function seatsToAct(state: GameState): number[] {
+  const n = state.config.numPlayers;
+  const all = Array.from({ length: n }, (_, i) => i);
+  if (state.phase === "draft" || state.phase === "play") return state.turn >= 0 ? [state.turn] : [];
+  if (state.phase === "signal" && state.signal) {
+    if (state.signal.step === "vote") return [state.turn];
+    if (state.signal.step === "pass") return all.filter((i) => state.signal!.picks[i] === null);
+  }
+  if (state.phase === "predict") return all.filter((i) => state.tasks.some((t) => t.owner === i && t.prediction === null));
+  return [];
 }
 
 /** Every legal action of `seat` right now (not only when it is their turn: communicating is open to all). */
@@ -260,13 +343,25 @@ export function legalActions(state: GameState, seat: number): Action[] {
   const out: Action[] = [];
   if (seat < 0 || seat >= state.config.numPlayers) return out;
   if (state.phase === "draft") {
-    if (state.turn === seat) state.tasks.forEach((t, i) => t.owner === null && canTake(state, seat, i) && out.push({ type: "takeTask", taskIndex: i }));
+    if (state.turn === seat) {
+      state.tasks.forEach((t, i) => t.owner === null && canTake(state, seat, i) && out.push({ type: "takeTask", taskIndex: i }));
+      if (canPassTask(state, seat)) out.push({ type: "passTask" });
+    }
   } else if (state.phase === "signal" && state.signal) {
     if (state.signal.step === "vote") {
-      if (state.turn === seat) out.push({ type: "callSignal" }, { type: "skipSignal" });
+      if (state.turn === seat) {
+        const earlier = state.signal.votes.find((x) => x !== null && x !== "none");
+        out.push({ type: "signalVote", choice: "none" });
+        for (const d of ["left", "right"] as const) if (!earlier || earlier === d) out.push({ type: "signalVote", choice: d });
+      }
     } else if (state.signal.step === "pass" && state.signal.picks[seat] === null) {
       for (const c of state.hands[seat]) if (c.suit !== "trump") out.push({ type: "passCard", cardId: c.id });
     }
+  } else if (state.phase === "predict") {
+    state.tasks.forEach((t, i) => {
+      if (t.owner === seat && t.prediction === null) for (let k = 0; k <= state.totalTricks; k++) out.push({ type: "predict", taskIndex: i, n: k });
+    });
+    if (!state.commUsed[seat] && !hasModifier(state, "noComm")) for (const c of state.hands[seat]) for (const f of trueFacts(state.hands[seat], c)) out.push({ type: "communicate", cardId: c.id, fact: f });
   } else if (state.phase === "play") {
     const hand = state.hands[seat];
     if (state.trick.length === 0 && !state.commUsed[seat] && !hasModifier(state, "noComm")) {

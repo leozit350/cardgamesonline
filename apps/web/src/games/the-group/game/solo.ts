@@ -1,5 +1,5 @@
 import {
-  apply as applyAction, botDelayMs, chooseBotAction, newGame, nextMission as startNext, viewFor,
+  apply as applyAction, botDelayMs, chooseBotAction, newGame, nextMission as startNext, seatsToAct, viewFor,
   type Action, type BotLevelName, type GameEvent, type GameState, type Mode, type PlayerCount, type PlayerView, type SeatInfo,
 } from "@cgo/the-group-engine";
 import { getName } from "../../../shared/playerId";
@@ -66,12 +66,7 @@ export class SoloGame extends Emitter implements GameController {
 
   /** The next bot that has something to do, or -1. */
   private nextBot(): number {
-    const s = this.state;
-    if (s.phase === "draft" || s.phase === "play" || (s.phase === "signal" && s.signal?.step === "vote")) return s.turn > 0 ? s.turn : -1;
-    if (s.phase === "signal" && s.signal?.step === "pass") {
-      for (let i = 1; i < s.config.numPlayers; i++) if (s.signal.picks[i] === null) return i;
-    }
-    return -1;
+    return seatsToAct(this.state).find((i) => i > 0) ?? -1;
   }
 
   private schedule() {
@@ -86,7 +81,7 @@ export class SoloGame extends Emitter implements GameController {
     }
     const seat = this.nextBot();
     if (seat < 0) return;
-    const delay = s.phase === "signal" && s.signal?.step === "pass" ? 350 : botDelayMs(this.lastEvents, this.lastActorBot);
+    const delay = (s.phase === "signal" && s.signal?.step === "pass") || s.phase === "predict" ? 350 : botDelayMs(this.lastEvents, this.lastActorBot);
     this.botTimer = this.after(delay, () => this.botAct(seat));
   }
 
@@ -112,9 +107,9 @@ export class SoloGame extends Emitter implements GameController {
     }
   }
 
-  nextMission() {
+  nextMission(newTasks = false) {
     if (this.state.phase !== "missionEnd") return;
-    const r = startNext(this.state);
+    const r = startNext(this.state, { newTasks });
     this.state = r.state;
     this.lastActorBot = false;
     this.publish(r.events);

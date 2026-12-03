@@ -1,5 +1,7 @@
 import type { CommView, PlayerView, SeatView, SignalView, GameState } from "./types";
 import { cardById } from "./rules";
+import { taskById } from "./tasks";
+import { canPassTask } from "./game";
 
 export function viewFor(state: GameState, seat: number | null): PlayerView {
   const revealed = state.phase === "missionEnd";
@@ -23,12 +25,15 @@ export function viewFor(state: GameState, seat: number | null): PlayerView {
     const n = state.config.numPlayers;
     const mine = seat !== null ? state.signal.picks[seat] : null;
     const rec = seat !== null ? state.signal.received[seat] : null;
+    const dir = state.signal.direction === "right" ? n - 1 : 1;
     signal = {
       step: state.signal.step,
+      votes: state.signal.votes.slice(),
+      direction: state.signal.direction,
       used: state.signal.used,
-      calledBy: state.signal.calledBy,
+      active: state.signalActive,
       sent: mine !== null && mine !== undefined ? cardById(mine) : null,
-      sentTo: mine !== null && mine !== undefined && seat !== null ? (seat + 1) % n : null,
+      sentTo: mine !== null && mine !== undefined && seat !== null ? (seat + dir) % n : null,
       received: rec !== null && rec !== undefined ? cardById(rec) : null,
     };
   }
@@ -50,9 +55,20 @@ export function viewFor(state: GameState, seat: number | null): PlayerView {
     tricks: state.tricks.map((t) => ({ ...t, plays: t.plays.map((p) => ({ ...p })) })),
     trick: state.trick.map((p) => ({ ...p })),
     seats,
-    tasks: state.tasks.map((t) => ({ ...t })),
+    tasks: state.tasks.map((t) => {
+      // hidden predictions stay secret until the mission is over
+      const spec = taskById(t.id).spec;
+      if (spec.kind === "predict" && spec.hidden && !revealed && t.owner !== seat) {
+        const { prediction, ...rest } = t;
+        return { ...rest, prediction: null, predicted: prediction !== null && prediction !== undefined };
+      }
+      return { ...t, ...(t.prediction !== undefined ? { predicted: t.prediction !== null } : {}) };
+    }),
     comms,
     signal,
+    signalActive: state.signalActive,
+    passAllowed: state.passAllowed,
+    canPass: seat !== null && state.phase === "draft" && state.turn === seat && canPassTask(state, seat),
     result: state.result ? { ...state.result } : null,
     version: state.version,
   };

@@ -69,12 +69,15 @@ an absent player), bot difficulty choice in private rooms and solo mode.
 A cooperative trick-taking game for an expedition team. Everyone takes task cards ("win the pink 9",
 "win exactly two tricks", ...) and the team wins the mission only if every task ends up done. Colours
 (pink, blue, green, yellow) have distinct symbols, four summit cards beat every colour, and the
-holder of summit 4 leads with a flag. Optionally pass a card with the distress signal, and once per
-mission communicate whether a card is your highest, lowest or only one of its colour. Campaign of 30
+holder of summit 4 leads with a flag. Over 190 tasks (specific cards, counts, trick counts, streaks,
+predictions, comparisons with the captain or the others, trick totals, and more). Optionally agree on the
+distress signal (everyone passes a card to the same side, at the cost of one logbook attempt), and once
+per attempt communicate whether a card is your highest, lowest or only one of its colour. A trick
+history, a played-cards tracker and in-table help are one tap away. Campaign of 30
 missions (with solo progress saved per player count) or free play with a chosen difficulty.
 
 You play by dragging: a task to yourself, a card onto the trick area, onto your communication slot
-or onto your left-hand neighbour when passing, with tap-and-confirm as an alternative. Dealing,
+or onto the neighbour you pass to, with tap-and-confirm as an alternative. Dealing,
 every card played, the trick sweeping to its winner, task cards flying to their owners and
 communication cards are animated from the exact positions involved. Online rooms, quick play with
 bots, bot difficulty in private rooms and solo mode.

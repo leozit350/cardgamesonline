@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { ANIM_MS, CAMPAIGN_MISSIONS, SUPPORTED_PLAYER_COUNTS, botDelayMs, isPlayerCount, maxTarget, apply as applyAction, chooseBotAction, newGame as createGame, legalActions, nextMission as startNextMission, viewFor } from "@cgo/the-group-engine";
+import { ANIM_MS, CAMPAIGN_MISSIONS, SUPPORTED_PLAYER_COUNTS, botDelayMs, isPlayerCount, maxTarget, apply as applyAction, chooseBotAction, newGame as createGame, legalActions, nextMission as startNextMission, seatsToAct, taskById, viewFor } from "@cgo/the-group-engine";
 import type { BotLevel, Fact, Mode, MissionConfig, PlayerCount, Action, ApplyResult, ClientMsg, GameEvent, GameState, RoomInfo, SeatInfo, ServerMsg } from "@cgo/the-group-engine";
 import type { Env } from "../env";
 import type { LobbySummary } from "./lobby";
@@ -57,6 +57,16 @@ export interface InitOpts {
   targetDifficulty?: number;
 }
 
+/** Does a persisted game match the current rules (task ids and state shape)? */
+function isCurrentState(s: GameState): boolean {
+  try {
+    if (typeof s.passAllowed !== "boolean" || typeof s.signalActive !== "boolean") return false;
+    return s.tasks.every((t) => taskById(t.id) !== undefined);
+  } catch {
+    return false;
+  }
+}
+
 const isInt = (v: unknown, lo: number, hi: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
 
 const FACTS: readonly string[] = ["highest", "lowest", "only"];
@@ -66,10 +76,12 @@ function parseAction(a: any): Action | null {
   switch (a.type) {
     case "takeTask":
       return isInt(a.taskIndex, 0, 63) ? { type: "takeTask", taskIndex: a.taskIndex } : null;
-    case "callSignal":
-      return { type: "callSignal" };
-    case "skipSignal":
-      return { type: "skipSignal" };
+    case "passTask":
+      return { type: "passTask" };
+    case "signalVote":
+      return a.choice === "none" || a.choice === "left" || a.choice === "right" ? { type: "signalVote", choice: a.choice } : null;
+    case "predict":
+      return isInt(a.taskIndex, 0, 63) && isInt(a.n, 0, 40) ? { type: "predict", taskIndex: a.taskIndex, n: a.n } : null;
     case "passCard":
       return isInt(a.cardId, 0, 39) ? { type: "passCard", cardId: a.cardId } : null;
     case "communicate":
@@ -105,6 +117,11 @@ export class GroupRoom extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       this.meta = (await ctx.storage.get<Meta>("meta")) ?? null;
       this.state = (await ctx.storage.get<GameState | null>("state")) ?? null;
+      // A game saved by an older version (other task ids or signal shape) cannot be resumed: back to the lobby.
+      if (this.state && !isCurrentState(this.state)) {
+        this.state = null;
+        if (this.meta) this.meta.status = "lobby";
+      }
     });
   }
 
@@ -354,7 +371,7 @@ export class GroupRoom extends DurableObject<Env> {
         const s = this.state;
         if (a.seat === null) return this.err(ws, "not_seated", "Spectators cannot do that");
         if (!s || s.phase !== "missionEnd") return this.err(ws, "bad_phase", "Not between missions");
-        this.advance();
+        this.advance((msg as any).newTasks === true);
         return;
       }
       case "chat": {
@@ -531,7 +548,7 @@ export class GroupRoom extends DurableObject<Env> {
     const m = this.meta!;
     this.state = res.state;
     this.lastEvents = res.events;
-    const actor = res.events.find((e) => e.type === "taskTaken" || e.type === "signalCalled" || e.type === "signalSkipped" || e.type === "cardPassed" || e.type === "communicate" || e.type === "play") as { seat: number } | undefined;
+    const actor = res.events.find((e) => e.type === "taskTaken" || e.type === "taskPassed" || e.type === "signalVote" || e.type === "cardPassed" || e.type === "predicted" || e.type === "communicate" || e.type === "play") as { seat: number } | undefined;
     this.lastActorWasBot = actor ? m.seats[actor.seat]?.kind === "bot" : true;
     // Keep the host's mission picker in step with the campaign.
     if (res.state.config.mode === "campaign") m.mission.mission = res.state.mission;
@@ -540,12 +557,12 @@ export class GroupRoom extends DurableObject<Env> {
   }
 
   /** Start the next mission (campaign: next after a win, same one again after a loss), or a reconfigured one. */
-  private advance() {
+  private advance(newTasks = false) {
     const s = this.state, m = this.meta!;
     if (!s || s.phase !== "missionEnd") return;
     m.timers = m.timers.filter((t) => t.kind !== "advance");
     try {
-      this.applyResult(m.reconfig ? this.startGame() : startNextMission(s));
+      this.applyResult(m.reconfig ? this.startGame() : startNextMission(s, { newTasks }));
     } catch (e) {
       console.error("nextMission failed", e);
     }
@@ -555,13 +572,7 @@ export class GroupRoom extends DurableObject<Env> {
   private botSeatToAct(): number {
     const s = this.state, m = this.meta;
     if (!s || !m || m.status !== "playing") return -1;
-    const isBot = (i: number) => m.seats[i]?.kind === "bot";
-    if (s.phase === "draft" || s.phase === "play") return isBot(s.turn) ? s.turn : -1;
-    if (s.phase === "signal" && s.signal) {
-      if (s.signal.step === "vote") return isBot(s.turn) ? s.turn : -1;
-      if (s.signal.step === "pass") return m.seats.findIndex((x, i) => x.kind === "bot" && s.signal!.picks[i] === null);
-    }
-    return -1;
+    return seatsToAct(s).find((i) => m.seats[i]?.kind === "bot") ?? -1;
   }
 
   private botStep() {
@@ -572,7 +583,7 @@ export class GroupRoom extends DurableObject<Env> {
     let res: ApplyResult | null = null;
     try {
       // budgetMs caps the hard bot's rollouts (Workers free plan: ~10 ms CPU per alarm; 3 keeps rare worst cases under it).
-      res = applyAction(s, seat, chooseBotAction(viewFor(s, seat), level, Math.random, { budgetMs: 3 }));
+      res = applyAction(s, seat, chooseBotAction(viewFor(s, seat), level, Math.random, { budgetMs: 2 }));
     } catch (e) {
       console.error("bot action failed, falling back", e);
       try {
@@ -644,16 +655,11 @@ export class GroupRoom extends DurableObject<Env> {
     else await this.ctx.storage.deleteAlarm();
   }
 
-  /** Seats that must act right now (several during the signal pass step). */
+  /** Seats that must act right now (several during the signal pass step and the prediction step). */
   private seatsOnClock(): number[] {
     const s = this.state, m = this.meta;
     if (!s || !m || m.status !== "playing") return [];
-    if (s.phase === "draft" || s.phase === "play") return s.turn >= 0 ? [s.turn] : [];
-    if (s.phase === "signal" && s.signal) {
-      if (s.signal.step === "vote") return [s.turn];
-      if (s.signal.step === "pass") return m.seats.map((_, i) => i).filter((i) => s.signal!.picks[i] === null);
-    }
-    return [];
+    return seatsToAct(s);
   }
 
   /** One AFK timer per connected human seat that is on the clock; dropped as soon as they act. */

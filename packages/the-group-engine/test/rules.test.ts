@@ -108,9 +108,9 @@ describe("draft", () => {
       { id: "first-trick", owner: null, status: "pending" },
     ];
     throwsCode(() => apply(s, s.captain, { type: "takeTask", taskIndex: 0 }), "captain_barred");
-    expect(legalActions(s, s.captain).length).toBe(1);
+    expect(legalActions(s, s.captain).filter((a) => a.type === "takeTask").length).toBe(1);
     s = apply(s, s.captain, { type: "takeTask", taskIndex: 1 }).state;
-    expect(legalActions(s, s.turn).length).toBe(1);
+    expect(legalActions(s, s.turn).filter((a) => a.type === "takeTask").length).toBe(1);
   });
   it("ordered missions put order tokens on the first tasks", () => {
     const s = fresh(4, 3, 14);
@@ -168,23 +168,34 @@ describe("communication", () => {
 });
 
 describe("distress signal", () => {
-  it("skipping all votes starts play with the captain", () => {
-    let s = fresh(4, 11, 3);
-    while (s.phase === "draft") s = apply(s, s.turn, { type: "takeTask", taskIndex: s.tasks.findIndex((t) => t.owner === null) }).state;
+  const toSignal = (n: 3 | 4 | 5 = 4, seed = 11, mission = 3) => {
+    let s = fresh(n, seed, mission);
+    while (s.phase === "draft") s = apply(s, s.turn, s.tasks.some((t) => t.owner === null) && legalActions(s, s.turn).some((a) => a.type === "takeTask") ? { type: "takeTask", taskIndex: s.tasks.findIndex((t) => t.owner === null) } : { type: "passTask" }).state;
+    return s;
+  };
+  it("a single refusal ends the vote and starts play with the captain, no cost", () => {
+    let s = toSignal();
     expect(s.phase).toBe("signal");
     expect(s.turn).toBe(s.captain);
-    for (let i = 0; i < 4; i++) s = apply(s, s.turn, { type: "skipSignal" }).state;
+    s = apply(s, s.turn, { type: "signalVote", choice: "none" }).state;
     expect(s.phase).toBe("play");
     expect(s.turn).toBe(s.captain);
     expect(s.signal?.used).toBe(false);
+    expect(s.signalActive).toBe(false);
   });
-  it("calling it makes everyone pass a non-trump card to the left, simultaneously", () => {
-    let s = fresh(4, 11, 3);
-    while (s.phase === "draft") s = apply(s, s.turn, { type: "takeTask", taskIndex: s.tasks.findIndex((t) => t.owner === null) }).state;
-    s = apply(s, s.turn, { type: "skipSignal" }).state;
-    s = apply(s, s.turn, { type: "callSignal" }).state;
-    expect(s.signal?.step).toBe("pass");
+  it("needs every seat to agree on the same direction; a different direction is refused", () => {
+    let s = toSignal();
+    s = apply(s, s.turn, { type: "signalVote", choice: "left" }).state;
+    throwsCode(() => apply(s, s.turn, { type: "signalVote", choice: "right" }), "direction");
+    expect(legalActions(s, s.turn).filter((a) => a.type === "signalVote").map((a) => (a as { choice: string }).choice).sort()).toEqual(["left", "none"]);
+    for (let i = 0; i < 3; i++) s = apply(s, s.turn, { type: "signalVote", choice: "left" }).state;
+    expect(s.signal).toMatchObject({ step: "pass", used: true, direction: "left" });
+    expect(s.signalActive).toBe(true);
     expect(s.turn).toBe(-1);
+  });
+  it.each(["left", "right"] as const)("everyone passes a non-trump card %s, simultaneously, and play starts", (dir) => {
+    let s = toSignal();
+    for (let i = 0; i < 4; i++) s = apply(s, s.turn, { type: "signalVote", choice: dir }).state;
     const before = s.hands.map((h) => h.map((c) => c.id));
     const picks: number[] = [];
     for (let seat = 3; seat >= 0; seat--) {
@@ -200,12 +211,28 @@ describe("distress signal", () => {
     expect(s.phase).toBe("play");
     expect(s.signal?.used).toBe(true);
     for (let seat = 0; seat < 4; seat++) {
-      const from = (seat + 3) % 4;
+      const from = dir === "left" ? (seat + 3) % 4 : (seat + 1) % 4;
       expect(s.hands[seat].some((c) => c.id === picks[from])).toBe(true);
       expect(s.hands[seat].some((c) => c.id === picks[seat])).toBe(false);
       expect(s.hands[seat].length).toBe(before[seat].length);
     }
-    expect(viewFor(s, 0).signal?.received?.id).toBe(picks[3]);
+    expect(viewFor(s, 0).signal?.received?.id).toBe(dir === "left" ? picks[3] : picks[1]);
+  });
+  it("costs one extra attempt in the record, stays active over retries, and is free to repeat", () => {
+    let s = toSignal();
+    for (let i = 0; i < 4; i++) s = apply(s, s.turn, { type: "signalVote", choice: "left" }).state;
+    for (let seat = 0; seat < 4; seat++) s = apply(s, seat, { type: "passCard", cardId: s.hands[seat].find((c) => c.suit !== "trump")!.id }).state;
+    // force a loss, then retry: the token is still active, a later vote costs nothing more
+    s = { ...s, tasks: s.tasks.map((t) => ({ ...t, status: "failed" as const })), phase: "missionEnd", result: { success: false, reason: "taskFailed", failedTask: 0, tricksPlayed: 0 } };
+    const retry = nextMission(s).state;
+    expect(retry.attempt).toBe(2);
+    expect(retry.signalActive).toBe(true);
+    expect(viewFor(retry, 0).signalActive).toBe(true);
+  });
+  it("the record of a won mission adds one attempt when the signal was used", () => {
+    const base = playState([["p9", "p3", "b1"], ["p2", "p4", "b2"], ["p1", "p5", "b3"], ["p6", "p7", "b4"]], [{ id: "first-trick", owner: 0 }]);
+    expect(play(base, "p9", "p2", "p1", "p6").result?.attempts).toBe(1);
+    expect(play({ ...base, signalActive: true, attempt: 2 }, "p9", "p2", "p1", "p6").result?.attempts).toBe(3);
   });
 });
 
@@ -285,7 +312,7 @@ describe("views and immutability", () => {
   });
   it("rejects bad seats and wrong phases", () => {
     const s: GameState = fresh(4, 5);
-    throwsCode(() => apply(s, 9, { type: "skipSignal" }), "bad_seat");
+    throwsCode(() => apply(s, 9, { type: "signalVote", choice: "none" }), "bad_seat");
     throwsCode(() => apply(s, s.turn, { type: "play", cardId: 0 }), "bad_phase");
   });
 });

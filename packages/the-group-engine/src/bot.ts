@@ -13,7 +13,8 @@
 import type { Action, Card, Fact, Play, PlayerView, TaskInstance, TaskSpec, TrickRecord } from "./types";
 import { DECK_SIZE, SUITS } from "./playerCounts";
 import { beats, cardById, legalPlays, suitIndex, trickWinner, trueFacts } from "./rules";
-import { desireIfWins, difficultyOf, handFit, isCaptainBarred, resolveTasks, targetCards, taskById, type EvalCtx } from "./tasks";
+import { conflictFlags, difficultyOf, isCaptainBarred, resolveTasks, targetCards, taskById, type EvalCtx } from "./tasks";
+import { desireIfWins, handFit, liability as liabilityOf, predictTricks } from "./taskAi";
 import type { PlayerCount } from "./playerCounts";
 
 declare const performance: { now(): number } | undefined;
@@ -70,7 +71,8 @@ function buildCtx(v: PlayerView): Ctx {
     tricks: v.tricks.slice(),
     cur: v.trick.slice(),
     leader: v.leader,
-    tasks: v.tasks.map((t) => ({ ...t })),
+    // a teammate's secret prediction cannot be played around: leave such tasks out of the bot's plans
+    tasks: v.tasks.map((t) => (t.owner !== v.viewer && t.predicted && t.prediction === null ? { ...t, status: "done" as const } : { ...t })),
     diffs: v.tasks.map((t) => difficultyOf(taskById(t.id), n as PlayerCount)),
     handCounts: v.seats.map((s) => s.handCount),
     loc: new Int8Array(DECK_SIZE).fill(-1),
@@ -203,23 +205,13 @@ function scoreOutcome(ctx: Ctx, plays: Play[], winner: number): number {
     const r = after[i].status;
     if (r === "done") s += 3 + 0.25 * ctx.diffs[i];
     else if (r === "failed") s -= 50;
-    else s += desireIfWins(taskById(t.id).spec, t.owner as number, winner, before, plays) * (0.5 + 0.1 * ctx.diffs[i]);
+    else s += desireIfWins(taskById(t.id).spec, t.owner as number, winner, before, plays, t) * (0.5 + 0.1 * ctx.diffs[i]);
   }
   return s;
 }
 
-/** Cards that would endanger one of my own "avoid" tasks if I were stuck with them: worth dumping in a trick I lose. */
 function liability(ctx: Ctx, me: number, c: Card): number {
-  let k = 0;
-  for (const t of ctx.tasks) {
-    if (t.status !== "pending" || t.owner !== me) continue;
-    const sp = taskById(t.id).spec;
-    if (sp.kind === "noSuit" && c.suit === sp.suit) k++;
-    else if (sp.kind === "noValue" && c.value === sp.value) k++;
-    else if (sp.kind === "exactTrumps" && sp.n === 0 && c.suit === "trump") k += 1.5;
-    else if (sp.kind === "noHighWin" && c.suit !== "trump" && c.value >= sp.min) k++;
-  }
-  return k;
+  return liabilityOf(ctx.tasks, me, c, (id) => taskById(id).spec);
 }
 
 function scoreCard(ctx: Ctx, B: Beliefs, me: number, c: Card): number {
@@ -374,34 +366,105 @@ function chooseCommunication(ctx: Ctx, me: number, hand: readonly Card[]): Actio
   return best && best.s >= 2 ? { type: "communicate", cardId: best.card.id, fact: best.fact } : null;
 }
 
+/** Cards that help (`want`) or hurt (`avoid`) the owner of a task when they sit in the owner's own hand. */
+function cardsFor(spec: TaskSpec): { want: { suit: string; value: number }[]; avoid: { suit: string; value: number }[] } {
+  switch (spec.kind) {
+    case "winCard": case "winCardLast": return { want: [spec.card], avoid: [] };
+    case "winCards": return { want: spec.cards, avoid: [] };
+    case "winCardWith": return { want: [spec.using], avoid: [spec.target] };
+    case "winCardWithTrump": return { want: [], avoid: [spec.target] };
+    default: return { want: [], avoid: [] };
+  }
+}
+const sameCard = (r: { suit: string; value: number }, c: Card) => r.suit === c.suit && r.value === c.value;
+/** How much giving card `c` to `owner` helps (+) or hurts (-) their tasks. */
+function giftValue(v: PlayerView, owner: number, c: Card): number {
+  let g = 0;
+  for (const t of v.tasks) {
+    if (t.owner !== owner || t.status !== "pending") continue;
+    const f = cardsFor(taskById(t.id).spec);
+    if (f.want.some((r) => sameCard(r, c))) g += 1;
+    if (f.avoid.some((r) => sameCard(r, c))) g -= 1;
+  }
+  return g;
+}
+
 function choosePassCard(v: PlayerView, me: number, hand: readonly Card[]): Card {
-  const left = (me + 1) % v.numPlayers;
-  const wanted = (c: Card, owner: number) =>
-    v.tasks.some((t) => t.owner === owner && targetCards(taskById(t.id).spec).some((r) => r.suit === c.suit && r.value === c.value));
+  const n = v.numPlayers;
+  const to = v.signal?.direction === "right" ? (me - 1 + n) % n : (me + 1) % n;
   let best: Card | null = null;
   let bestS = -Infinity;
   for (const c of hand) {
     if (c.suit === "trump") continue;
     const len = hand.filter((x) => x.suit === c.suit).length;
     let s = -0.1 * c.value + (len > 1 ? 0.2 : 0);
-    if (wanted(c, left)) s += 5;
-    if (wanted(c, me)) s -= 5;
+    s += 5 * giftValue(v, to, c);
+    s -= 5 * Math.max(0, giftValue(v, me, c)); // my own tasks want it
+    // a card of an avoided colour or value is best given away
+    s += 0.8 * liabilityOf(v.tasks, me, c, (id) => taskById(id).spec);
     if (s > bestS) { bestS = s; best = c; }
   }
   return best as Card;
 }
 
-function chooseTask(v: PlayerView, me: number, hand: readonly Card[], rnd: () => number, level: BotLevel): number {
+/**
+ * How much passing a card in direction `d` would clearly help: a card I hold (and do not need) that the
+ * neighbour on that side is asked to win, and surplus cards that endanger my own "avoid" tasks.
+ */
+function signalGain(v: PlayerView, me: number, hand: readonly Card[], d: "left" | "right"): number {
+  const n = v.numPlayers;
+  const to = d === "left" ? (me + 1) % n : (me - 1 + n) % n;
+  let gain = 0;
+  for (const c of hand) if (c.suit !== "trump" && giftValue(v, me, c) <= 0 && giftValue(v, to, c) > 0) gain += 1;
+  const liab = hand.filter((c) => liabilityOf(v.tasks, me, c, (id) => taskById(id).spec) > 0).length;
+  if (liab >= 2) gain += 0.6 * (liab - 1);
+  return gain;
+}
+
+function chooseSignalVote(v: PlayerView, me: number, hand: readonly Card[], level: BotLevel): Action {
+  if (!v.signal || level === "easy" || (globalThis as { __nosig?: boolean }).__nosig) return { type: "signalVote", choice: "none" };
+  const earlier = v.signal.votes.find((x) => x === "left" || x === "right");
+  // a bot never blocks a teammate who asked for it: the proposal is joined
+  if (earlier) return { type: "signalVote", choice: earlier };
+  const need = v.signalActive ? 0.5 : 1; // an already active token passes cards for free
+  const l = signalGain(v, me, hand, "left"), r = signalGain(v, me, hand, "right");
+  if (Math.max(l, r) >= need) return { type: "signalVote", choice: l >= r ? "left" : "right" };
+  return { type: "signalVote", choice: "none" };
+}
+
+function chooseTask(v: PlayerView, me: number, hand: readonly Card[], rnd: () => number, level: BotLevel): Action {
   let best = -1;
   let bestS = -Infinity;
+  const n = v.numPlayers as PlayerCount;
+  const mine = v.tasks.filter((t) => t.owner === me).map((t) => taskById(t.id).spec);
   v.tasks.forEach((t, i) => {
     if (t.owner !== null) return;
-    if (me === v.captain && isCaptainBarred(taskById(t.id).spec) && v.tasks.some((o) => o.owner === null && !isCaptainBarred(taskById(o.id).spec))) return;
-    const d = difficultyOf(taskById(t.id), v.numPlayers as PlayerCount);
-    const s = handFit(taskById(t.id).spec, hand, v.numPlayers) + 0.05 * d + rnd() * (level === "easy" ? 1.2 : 0.1);
+    const spec = taskById(t.id).spec;
+    if (me === v.captain && isCaptainBarred(spec) && v.tasks.some((o) => o.owner === null && !isCaptainBarred(taskById(o.id).spec))) return;
+    const d = difficultyOf(taskById(t.id), n);
+    let s = handFit(spec, hand, v.numPlayers, me === v.captain) + 0.05 * d + rnd() * (level === "easy" ? 1.2 : 0.1);
+    if (level !== "easy") {
+      for (const m of mine) { const f = conflictFlags(m, spec, v.totalTricks); if (f.same) s -= 3; }
+      for (const o of v.tasks) {
+        if (o === t || o.id === t.id) continue;
+        const os = taskById(o.id).spec;
+        const f = conflictFlags(os, spec, v.totalTricks);
+        if (!f.diff) continue;
+        if (o.owner !== null && o.owner !== me) s -= 4; // a teammate already holds the rival of this task
+        else if (o.owner === null) s -= 1; // I would be left with both
+      }
+    }
     if (s > bestS) { bestS = s; best = i; }
   });
-  return best;
+  if (v.canPass && level !== "easy") {
+    // others come after me and may suit the task better: the fewer seats are left behind me, the less picky I can be
+    const after = (v.captain + n - me - 1 + n) % n;
+    const thr = 0.4 * Math.min(1, after / (n - 1)) - 0.1;
+    if (bestS < thr) return { type: "passTask" };
+  }
+  if (v.canPass && level === "easy" && rnd() < 0.2) return { type: "passTask" };
+  if (best < 0) return { type: "passTask" };
+  return { type: "takeTask", taskIndex: best };
 }
 
 /** Choose the action for `view.viewer`. Never stalls: throws only when the viewer has nothing to do. */
@@ -411,11 +474,18 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
   const hand = view.seats[me].hand ?? [];
   if (view.phase === "draft") {
     if (view.turn !== me) throw new Error("not your turn");
-    return { type: "takeTask", taskIndex: chooseTask(view, me, hand, rng, level) };
+    return chooseTask(view, me, hand, rng, level);
   }
   if (view.phase === "signal" && view.signal) {
-    if (view.signal.step === "vote") return { type: "skipSignal" };
+    if (view.signal.step === "vote") return chooseSignalVote(view, me, hand, level);
     return { type: "passCard", cardId: choosePassCard(view, me, hand).id };
+  }
+  if (view.phase === "predict") {
+    const i = view.tasks.findIndex((t) => t.owner === me && taskById(t.id).spec.kind === "predict" && !t.predicted);
+    if (i < 0) throw new Error("nothing to predict");
+    let n = predictTricks(hand, view.numPlayers);
+    if (level === "easy") n = Math.max(0, Math.min(view.totalTricks, n + Math.floor(rng() * 3) - 1));
+    return { type: "predict", taskIndex: i, n };
   }
   if (view.phase !== "play") throw new Error("nothing to do");
   if (view.turn !== me) throw new Error("not your turn");

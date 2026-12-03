@@ -52,7 +52,7 @@ export type ClientMsg =
   | { t: "stillHere" } // on the clock: resets the AFK takeover timer
   | { t: "start" } // host, lobby only; empty seats are filled by bots
   | { t: "action"; action: Action; version: number } // version = PlayerView.version the client saw (communicate may come from any seat)
-  | { t: "nextMission" } // any seated human may advance after missionEnd (also auto after timeout); retries a failed mission
+  | { t: "nextMission"; newTasks?: boolean } // any seated human may advance after missionEnd (also auto after timeout); retries a failed mission (same tasks unless newTasks)
   | { t: "chat"; text: string }
   | { t: "ping" };
 

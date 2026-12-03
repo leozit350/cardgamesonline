@@ -17,8 +17,8 @@ export interface GameController {
   connected: boolean;
   /** Returns false if the action could not be sent. */
   send(action: Action): boolean;
-  /** Start the next mission (or retry a failed one). */
-  nextMission(): void;
+  /** Start the next mission (or retry a failed one: same tasks unless `newTasks`). */
+  nextMission(newTasks?: boolean): void;
   /** Auto-advance deadline (ms epoch) of the mission end screen, if the controller knows it. */
   nextAt: number | null;
   subscribe(fn: () => void): () => void;

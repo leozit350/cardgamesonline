@@ -7,7 +7,8 @@ import type { GameController } from "../game/controller";
 import type { OnlineGame } from "../game/online";
 import { useRerender } from "../../../shared/hooks";
 import { Card, CardBack, FlagIcon, Logo, Mark, SUIT, SuitIcon, TaskCard, cardName } from "./Art";
-import { FACT_LABEL, canCommunicate, captainBarred, commCards, factSentence, legalCards, modifierText, progressHint } from "./logic";
+import { FACT_LABEL, canCommunicate, captainBarred, commCards, factSentence, kindHelp, legalCards, modifierText, progressHint } from "./logic";
+import { CardTracker, HelpSheet, TaskSheet, TrickSheet } from "./Sheets";
 import { Presence, Spectating } from "./Presence";
 import { MissionEnd } from "./Results";
 
@@ -66,6 +67,7 @@ interface Ctx {
   commCard: number | null;
   canPlay: boolean;
   canPass: boolean;
+  passTo: number;
   canDraft: boolean;
   canComm: boolean;
   legal: Set<number>;
@@ -77,6 +79,7 @@ interface Ctx {
     taskDown: (i: number, e: PointerEvent) => void;
     taskClick: (i: number) => void;
     infoTask: (seat: number, i: number) => void;
+    openHelp: () => void;
     commSlot: () => void;
   };
 }
@@ -115,6 +118,10 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const setCommOn = (b: boolean) => { commRef.current = b; setCommOnState(b); if (!b) setFact(null); };
   const [fact, setFact] = useState<Fact | null>(null);
   const [note, setNote] = useState("");
+  const [predSel, setPredSel] = useState<number | null>(null);
+  const [dirSel, setDirSel] = useState<"left" | "right">("left");
+  const [sheet, setSheet] = useState<"trick" | "cards" | "help" | null>(null);
+  const [taskSheet, setTaskSheet] = useState<{ seat: number; i: number } | null>(null);
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [drag, setDragState] = useState<DragSt | null>(null);
   const dragSt = useRef<DragSt | null>(null);
@@ -156,9 +163,11 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     const v = shownRef.current;
     switch (e.type) {
       case "taskTaken": return `${w(e.seat)} ${verb(e.seat, "take", "takes")}: ${taskById(e.id).text}`;
-      case "signalCalled": return `${w(e.seat)} ${verb(e.seat, "call", "calls")} the distress signal`;
-      case "signalSkipped": return `${w(e.seat)} ${verb(e.seat, "skip", "skips")} the signal`;
-      case "signalDone": return "Everyone passed one card to the left";
+      case "taskPassed": return `${w(e.seat)} ${verb(e.seat, "pass", "passes")} on the tasks`;
+      case "signalVote": return e.choice === "none" ? `${w(e.seat)} ${verb(e.seat, "decline", "declines")} the distress signal` : `${w(e.seat)} ${verb(e.seat, "agree", "agrees")} to the distress signal (pass ${e.choice})`;
+      case "signalOff": return "No distress signal this attempt";
+      case "signalDone": return `Everyone passed one card to the ${e.direction}`;
+      case "predicted": return e.n === null ? `${w(e.seat)} ${verb(e.seat, "lock", "locks")} in a secret prediction` : `${w(e.seat)} ${verb(e.seat, "predict", "predicts")} ${e.n} trick${e.n === 1 ? "" : "s"}`;
       case "communicate": return `${w(e.seat)}: this is ${factSentence(e.fact, e.card)} (${cardName(e.card)})`;
       case "play": return `${w(e.seat)} ${verb(e.seat, "play", "plays")} ${cardName(e.card)}`;
       case "trickWon": return `${w(e.winner)} ${verb(e.winner, "win", "wins")} trick ${e.index + 1}`;
@@ -315,6 +324,12 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const canComm = !!v && free && me !== null && canCommunicate(v, me);
   const canPass = !!v && free && v.phase === "signal" && v.signal?.step === "pass" && !v.seats[bottom].picked;
   const canDraft = !!v && free && v.phase === "draft" && v.turn === me;
+  const nP = v?.numPlayers ?? 4;
+  const passTo = ((me ?? 0) + (v?.signal?.direction === "right" ? nP - 1 : 1)) % nP;
+  const canVote = !!v && free && v.phase === "signal" && v.signal?.step === "vote" && v.turn === me;
+  const myPredIdx = v && me !== null && v.phase === "predict" ? v.tasks.findIndex((t) => t.owner === me && taskById(t.id).spec.kind === "predict" && !t.predicted) : -1;
+  const canPredict = !!v && free && myPredIdx >= 0;
+  const earlierDir = v?.signal?.votes.find((x) => x === "left" || x === "right") ?? null;
 
   const send = (action: Parameters<GameController["send"]>[0], from?: [string, R][]) => {
     if (!free) return false;
@@ -343,7 +358,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
       setFact(f.length === 1 ? f[0] : null);
       return;
     }
-    if (v.phase === "signal") {
+    if (v.phase === "signal" || v.phase === "predict") {
       if (!canPass) return;
       if (c.suit === "trump") { say("Summit cards cannot be passed."); return; }
       setSel(selRef.current === c.id ? null : c.id);
@@ -365,10 +380,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   };
   const infoTask = (seat: number, i: number) => {
     if (!v) return;
-    const t = v.tasks[i];
-    const st = held.has(i) ? "pending" : t.status;
-    const h = progressHint(taskById(t.id).spec, seat, v, (s) => nameOf(s, false));
-    say(`${nameOf(seat, false)}: ${taskById(t.id).text}${t.order !== undefined ? ` (order ${t.order})` : ""} — ${st}${h ? `, ${h}` : ""}`);
+    setTaskSheet({ seat, i });
   };
   const commSlot = () => {
     if (!v || me === null) return;
@@ -394,7 +406,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
       const c = hand.find((x) => x.id === src.id);
       if (!c) return { ok: false, why: "" };
       if (key === "trick") {
-        if (vv.phase !== "play") return { ok: false, why: vv.phase === "signal" ? "Not yet: pass cards onto the player on your left." : "" };
+        if (vv.phase !== "play") return { ok: false, why: vv.phase === "signal" ? "Not yet: finish the distress signal first." : "" };
         if (vv.turn !== me) return { ok: false, why: `Wait for ${nameOf(vv.turn, false)} to play.` };
         if (!legal.has(c.id)) return { ok: false, why: whyCard(c) };
         return { ok: true, why: "" };
@@ -406,7 +418,8 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
       }
       if (key.startsWith("pl:")) {
         const to = Number(key.slice(3));
-        if (!canPass || to !== (me + 1) % vv.numPlayers) return { ok: false, why: canPass ? `Pass to ${nameOf((me + 1) % vv.numPlayers, false)}, on your left.` : "" };
+        const target = (me + (vv.signal?.direction === "right" ? vv.numPlayers - 1 : 1)) % vv.numPlayers;
+        if (!canPass || to !== target) return { ok: false, why: canPass ? `Pass to ${nameOf(target, false)}, on your ${vv.signal?.direction ?? "left"}.` : "" };
         if (c.suit === "trump") return { ok: false, why: "Summit cards cannot be passed." };
         return { ok: true, why: "" };
       }
@@ -512,11 +525,11 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     if (drag.src.k === "task") dim.add(`o:${drag.src.i}`);
     else { const src = drag.src; dim.add(`h:${me}:${hand.findIndex((x) => x.id === src.id)}`); }
   }
-  const myTurn = canPlay || canDraft || (v.phase === "signal" && v.signal?.step === "vote" && v.turn === me && free);
+  const myTurn = canPlay || canDraft || canVote || canPredict;
   const ctx: Ctx = {
-    v, bottom, me, hid, dim, lag, wonLag, held, pulse, board, names, nameOf, drag, sel, selTask, commOn, commCard: sel, canPlay, canPass, canDraft, canComm, legal, facts,
-    offerW: fitOffer(Math.max(1, v.tasks.length), box.w - 16, box.h - 36),
-    on: { handDown, handClick, taskDown, taskClick, infoTask, commSlot },
+    v, bottom, me, hid, dim, lag, wonLag, held, pulse, board, names, nameOf, drag, sel, selTask, commOn, commCard: sel, canPlay, canPass, passTo, canDraft, canComm, legal, facts,
+    offerW: fitOffer(Math.max(1, v.tasks.length), box.w - 30, box.h - 40),
+    on: { handDown, handClick, taskDown, taskClick, infoTask, commSlot, openHelp: () => setSheet("help") },
   };
 
   // ---- action bar
@@ -524,10 +537,13 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   let p1 = "", p1cls = "";
   let secondary: { label: string; onClick: () => void; disabled?: boolean } | null = null;
   let primary: { label: string; sub?: string; onClick: () => void; disabled: boolean } | null = null;
-  let factChoices: Fact[] = [];
+  let choices: { k: string; label: string }[] = [];
+  let choiceVal: string | null = null;
+  let onChoice: (k: string) => void = () => undefined;
   const selCard = sel !== null ? hand.find((c) => c.id === sel) ?? null : null;
-  const leftOf = (me ?? 0) + 1;
-  const toName = nameOf(leftOf % n, false);
+  const toName = nameOf(passTo, false);
+  const dirName = v.signal?.direction ?? dirSel;
+  const voteDir = earlierDir ?? dirSel;
   if (note) { p1 = note; p1cls = "warn"; }
   else if (v.phase === "missionEnd") p1 = v.result?.success ? "Mission complete" : "Mission failed";
   else if (me === null) p1 = `${nameOf(v.turn, false)} is up…`;
@@ -535,36 +551,50 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   else if (v.phase === "draft") {
     if (v.turn !== me) p1 = `${nameOf(v.turn, false)} is choosing a task…`;
     else if (selTask !== null) { p1 = `${taskById(v.tasks[selTask].id).text}`; p1cls = "ok"; }
-    else p1 = v.tasks.some((t) => t.owner === me) && v.modifiers.some((m) => m.type === "captainExtra") && me === v.captain ? "Take another task: drag it to your area or tap it." : "Your pick: drag a task to your area, or tap it and press Take.";
+    else p1 = v.tasks.some((t) => t.owner === me) && v.modifiers.some((m) => m.type === "captainExtra") && me === v.captain ? "Take another task: drag it to your area or tap it." : v.canPass ? "Take a task (drag it to your area, or tap it), or pass: there are fewer tasks than players." : "Your pick: drag a task to your area, or tap it and press Take.";
   } else if (v.phase === "signal" && v.signal?.step === "vote") {
-    p1 = v.turn === me ? "Distress signal? Everyone would pass one card to the left." : `${nameOf(v.turn, false)} is deciding on the distress signal…`;
+    p1 = v.turn === me ? (earlierDir ? `Join the distress signal? Everyone would pass one card to the ${earlierDir}.` : `Distress signal? Everyone passes one card, all to the same side.`) : `${nameOf(v.turn, false)} is deciding on the distress signal…`;
   } else if (v.phase === "signal") {
     if (v.seats[bottom].picked) p1 = "Waiting for the others to choose…";
     else if (selCard) { p1 = `Pass ${cardName(selCard)} to ${toName}?`; p1cls = "ok"; }
     else p1 = `Pick a card to pass to ${toName} (no summit cards). Drag it onto ${toName} or tap it.`;
+  } else if (v.phase === "predict") {
+    if (commOn) p1 = selCard ? `Tell the team something true about ${cardName(selCard)}.` : "Communicate: pick a highlighted card.";
+    else if (canPredict) p1 = predSel !== null ? `Lock in ${predSel} trick${predSel === 1 ? "" : "s"}?` : "How many tricks will you win? Pick a number.";
+    else p1 = v.tasks.some((t) => t.owner === me && taskById(t.id).spec.kind === "predict" && t.predicted) ? "Waiting for the others to predict…" : "The others are predicting tricks…";
   } else if (v.phase === "play") {
     if (commOn) p1 = selCard ? `Tell the team something true about ${cardName(selCard)}.` : "Communicate: pick a highlighted card.";
     else if (v.turn !== me) p1 = `${nameOf(v.turn, false)} is playing…`;
     else if (selCard) { p1 = `Play ${cardName(selCard)}`; p1cls = "ok"; }
     else p1 = v.trick.length === 0 ? "You lead the trick: play any card." : `Follow ${v.trick[0].card.suit === "trump" ? "summit" : v.trick[0].card.suit} if you can.`;
   }
+  const factChoices = commOn && selCard ? facts.get(selCard.id) ?? [] : [];
   if (me !== null && !animating && !sent && !note) {
-    if (v.phase === "draft" && v.turn === me) primary = { label: "Take task", onClick: () => selTask !== null && send({ type: "takeTask", taskIndex: selTask }), disabled: selTask === null };
-    else if (v.phase === "signal" && v.signal?.step === "vote" && v.turn === me) {
-      if (!noComm) primary = { label: "Call signal", onClick: () => send({ type: "callSignal" }), disabled: false };
-      secondary = { label: "Skip", onClick: () => send({ type: "skipSignal" }) };
+    if (v.phase === "draft" && v.turn === me) {
+      primary = { label: "Take task", onClick: () => selTask !== null && send({ type: "takeTask", taskIndex: selTask }), disabled: selTask === null };
+      if (v.canPass) secondary = { label: "Pass", onClick: () => send({ type: "passTask" }) };
+    } else if (canVote) {
+      secondary = { label: "No signal", onClick: () => send({ type: "signalVote", choice: "none" }) };
+      primary = { label: "Call signal", sub: `pass ${voteDir}`, onClick: () => send({ type: "signalVote", choice: voteDir }), disabled: false };
+      choices = (earlierDir ? [earlierDir] : (["left", "right"] as const)).map((d) => ({ k: d, label: cap(d) }));
+      choiceVal = voteDir;
+      onChoice = (k) => setDirSel(k as "left" | "right");
     } else if (canPass) primary = { label: "Pass card", sub: `to ${toName}`, onClick: () => selCard && send({ type: "passCard", cardId: selCard.id }), disabled: !selCard };
-    else if (v.phase === "play") {
-      if (commOn) {
-        factChoices = selCard ? facts.get(selCard.id) ?? [] : [];
-        secondary = { label: "Cancel", onClick: () => { setCommOn(false); setSel(null); } };
-        primary = { label: "Announce", onClick: () => selCard && fact && send({ type: "communicate", cardId: selCard.id, fact }), disabled: !selCard || !fact };
-      } else {
-        if (canComm) secondary = { label: "Communicate", onClick: () => { setCommOn(true); setSel(null); } };
-        if (canPlay) primary = { label: "Play", sub: selCard ? cardName(selCard) : undefined, onClick: () => selCard && send({ type: "play", cardId: selCard.id }), disabled: !selCard };
-      }
+    else if (commOn && (v.phase === "play" || v.phase === "predict")) {
+      choices = factChoices.map((f) => ({ k: f, label: FACT_LABEL[f] }));
+      choiceVal = fact;
+      onChoice = (k) => setFact(k as Fact);
+      secondary = { label: "Cancel", onClick: () => { setCommOn(false); setSel(null); } };
+      primary = { label: "Announce", onClick: () => selCard && fact && send({ type: "communicate", cardId: selCard.id, fact }), disabled: !selCard || !fact };
+    } else if (v.phase === "predict") {
+      if (canComm) secondary = { label: "Communicate", onClick: () => { setCommOn(true); setSel(null); } };
+      if (canPredict) primary = { label: "Lock in", sub: predSel !== null ? String(predSel) : undefined, onClick: () => predSel !== null && send({ type: "predict", taskIndex: myPredIdx, n: predSel }), disabled: predSel === null };
+    } else if (v.phase === "play") {
+      if (canComm) secondary = { label: "Communicate", onClick: () => { setCommOn(true); setSel(null); } };
+      if (canPlay) primary = { label: "Play", sub: selCard ? cardName(selCard) : undefined, onClick: () => selCard && send({ type: "play", cardId: selCard.id }), disabled: !selCard };
     }
   }
+  void dirName;
   const level = ctrl.botLevel;
   const rel = (s: number) => (s - bottom + n) % n;
   const opps = Array.from({ length: n - 1 }, (_, k) => (bottom + 1 + k) % n);
@@ -605,6 +635,10 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
           <div class="grp-deck" data-k="deck" aria-hidden="true"><CardBack /></div>
           <div class="grp-chips">
             {v.modifiers.map((m, i) => <span key={i} class="grp-chip" title={modifierText(m).long}>{modifierText(m).short}</span>)}
+            {v.signalActive && <span class="grp-chip" title="The distress signal is active for this mission: it adds one attempt to the logbook entry.">Signal active</span>}
+            <button type="button" class="grp-chip btn-chip" data-testid="open-help" onClick={() => setSheet("help")} aria-label="Help">Help</button>
+            {v.phase !== "draft" && <button type="button" class="grp-chip btn-chip" data-testid="open-cards" onClick={() => setSheet("cards")} aria-label="Cards played so far">Cards</button>}
+            {v.phase !== "draft" && <button type="button" class="grp-chip btn-chip" data-testid="open-tricks" onClick={() => setSheet("trick")} aria-label="Last trick and history">Tricks</button>}
             {led && <span class="grp-chip led" title="Suit led">Led <SuitIcon suit={led} /></span>}
           </div>
           {v.phase === "draft" && (
@@ -625,6 +659,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
             </div>
           )}
           {v.phase === "signal" && <SignalPanel v={v} nameOf={nameOf} />}
+          {v.phase === "predict" && <PredictPanel v={v} nameOf={nameOf} me={me} sel={predSel} onSel={(k) => canPredict && setPredSel(k)} can={canPredict} idx={myPredIdx} />}
           {(v.phase === "play" || v.phase === "missionEnd") && Array.from({ length: n }, (_, s) => {
             const p = slotPos(rel(s), n);
             const pl = slotCards(s);
@@ -644,9 +679,9 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
           </div>
           <div class="grp-btns">
             <button class="btn small grp-sec" data-testid="secondary" style={{ visibility: secondary ? "visible" : "hidden" }} onClick={() => secondary?.onClick()}>{secondary?.label ?? "Skip"}</button>
-            <div class="grp-facts" role="radiogroup" aria-label="What is true" style={{ visibility: factChoices.length ? "visible" : "hidden" }}>
-              {(factChoices.length ? factChoices : (["highest"] as Fact[])).map((f) => (
-                <button key={f} type="button" role="radio" aria-checked={fact === f} data-testid={`fact-${f}`} class={`btn small ${fact === f ? "on" : ""}`} onClick={() => setFact(f)}>{FACT_LABEL[f]}</button>
+            <div class="grp-facts" role="radiogroup" aria-label="Choose" style={{ visibility: choices.length ? "visible" : "hidden" }}>
+              {(choices.length ? choices : [{ k: "highest", label: "Highest" }]).map((c) => (
+                <button key={c.k} type="button" role="radio" aria-checked={choiceVal === c.k} data-testid={`fact-${c.k}`} class={`btn small ${choiceVal === c.k ? "on" : ""}`} onClick={() => onChoice(c.k)}>{c.label}</button>
               ))}
             </div>
             <button class="btn primary grp-go" data-testid="go" style={{ visibility: primary ? "visible" : "hidden" }} disabled={!primary || primary.disabled || sent}
@@ -667,6 +702,10 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
       {ctrl.kind === "online" && <Presence ctrl={ctrl as OnlineGame} />}
       {!ctrl.connected && ctrl.kind === "online" && <div class="grp-toast warn" role="status">Reconnecting…</div>}
 
+      {sheet === "trick" && <TrickSheet v={v} nameOf={nameOf} onClose={() => setSheet(null)} />}
+      {sheet === "cards" && <CardTracker v={v} onClose={() => setSheet(null)} />}
+      {sheet === "help" && <HelpSheet v={v} onClose={() => setSheet(null)} />}
+      {taskSheet && v.tasks[taskSheet.i] && <TaskSheet v={v} seat={taskSheet.seat} index={taskSheet.i} nameOf={nameOf} state={held.has(taskSheet.i) ? "pending" : v.tasks[taskSheet.i].status} onClose={() => setTaskSheet(null)} />}
       {v.phase === "missionEnd" && !animating && <MissionEnd v={v} ctrl={ctrl} ev={endEv} nameOf={nameOf} onLeave={onLeave} />}
     </div>
   );
@@ -678,9 +717,32 @@ function SignalPanel({ v, nameOf }: { v: PlayerView; nameOf: (s: number, you?: b
   return (
     <div class="grp-sig" data-testid="signal-panel">
       <h3>Distress signal</h3>
-      {sg?.step === "vote" ? <p>In turn order, each player may call it once. If someone does, <b>everyone passes one card</b> (not a summit card) to the player on their left.</p>
-        : <p>{sg?.calledBy !== null && sg?.calledBy !== undefined ? `${nameOf(sg.calledBy)} called the signal.` : ""} Everyone passes one card to the left.</p>}
-      <p class="muted">{sg?.step === "pass" ? `${pick} of ${v.numPlayers} have chosen.` : `${nameOf(v.turn, false)} decides now.`}</p>
+      {sg?.step === "vote" ? <>
+        <p>Optional help, decided together in turn order. If <b>everyone</b> agrees, each player passes one card (not a summit card) to the neighbour on the same side, left or right. It adds <b>one attempt</b> to this mission's logbook entry, once, however many tries follow. One refusal ends the vote.</p>
+        <ul class="grp-votes">{v.seats.map((s) => (
+          <li key={s.seat} class={`vote-${sg.votes[s.seat] ?? "wait"}`} data-testid={`vote-${s.seat}`}>{nameOf(s.seat)}: {sg.votes[s.seat] === null ? (v.turn === s.seat ? "deciding…" : "…") : sg.votes[s.seat] === "none" ? "no" : `yes, ${sg.votes[s.seat]}`}</li>
+        ))}</ul>
+        {sg.active && <p class="muted">The signal is already active from an earlier try: passing is free now.</p>}
+      </> : <p>Everyone passes one card to the <b>{sg?.direction}</b>.</p>}
+      {sg?.step === "pass" && <p class="muted">{`${pick} of ${v.numPlayers} have chosen.`}</p>}
+    </div>
+  );
+}
+
+function PredictPanel({ v, nameOf, me, sel, onSel, can, idx }: { v: PlayerView; nameOf: (s: number, you?: boolean) => string; me: number | null; sel: number | null; onSel: (n: number) => void; can: boolean; idx: number }) {
+  const waiting = v.tasks.map((t, i) => ({ t, i })).filter((x) => taskById(x.t.id).spec.kind === "predict" && !x.t.predicted);
+  return (
+    <div class="grp-sig grp-pred" data-testid="predict-panel">
+      <h3>Predict your tricks</h3>
+      <p>{can ? <>Look at your hand and say how many tricks you will win. <b>{taskById(v.tasks[idx].id).text}</b></> : waiting.length ? `Waiting for ${waiting.map((x) => nameOf(x.t.owner ?? 0, false)).join(", ")}.` : ""}</p>
+      {can && (
+        <div class="grp-pnums" role="radiogroup" aria-label="Number of tricks">
+          {Array.from({ length: v.totalTricks + 1 }, (_, k) => (
+            <button key={k} type="button" role="radio" aria-checked={sel === k} data-testid={`pred-${k}`} class={`btn small ${sel === k ? "on" : ""}`} onClick={() => onSel(k)}>{k}</button>
+          ))}
+        </div>
+      )}
+      {me !== null && !can && <p class="muted">You can still communicate while you wait.</p>}
     </div>
   );
 }
@@ -716,9 +778,10 @@ function Panel({ c, seat, pos }: { c: Ctx; seat: number; pos: "me" | "opp" }) {
   const isBot = info?.kind === "bot";
   const away = info && !isBot && (info.status === "away" || info.status === "disconnected" || info.connected === false);
   const handN = Math.max(0, sv.handCount - (c.lag[seat] ?? 0));
+  const extra = v.numPlayers === 3 ? Math.max(0, sv.handCount - (v.totalTricks - v.tricks.length - (v.trick.some((p) => p.seat === seat) ? 1 : 0))) : 0;
   const won = Math.max(0, wins(v, seat) - (c.wonLag[seat] ?? 0));
   const owned = v.tasks.map((t, i) => ({ t, i })).filter((x) => x.t.owner === seat);
-  const passDrop = !!drag && drag.src.k === "card" && c.canPass && seat === ((c.me ?? 0) + 1) % v.numPlayers;
+  const passDrop = !!drag && drag.src.k === "card" && c.canPass && seat === c.passTo;
   const dropTasks = mine && !!drag && drag.src.k === "task";
   const dropCls = passDrop ? (drag!.over === `pl:${seat}` ? (drag!.ok ? "drop over ok" : "drop over bad") : "drop") : dropTasks ? (drag!.over === "mine" ? (drag!.ok ? "drop over ok" : "drop over bad") : "drop") : "";
   const leaderBadge = v.captain === seat;
@@ -726,7 +789,7 @@ function Panel({ c, seat, pos }: { c: Ctx; seat: number; pos: "me" | "opp" }) {
     const key = `tk:${seat}:${j}`;
     const status: TaskStatus = c.held.has(i) ? "pending" : t.status;
     const p = c.pulse.get(i);
-    const hint = mine && status === "pending" && v.phase === "play" ? progressHint(taskById(t.id).spec, seat, v, (s) => c.nameOf(s, false)) : null;
+    const hint = mine && status === "pending" && (v.phase === "play" || v.phase === "predict") ? progressHint(taskById(t.id).spec, seat, v, (s) => c.nameOf(s, false), t) : null;
     return (
       <TaskCard key={i} id={t.id} n={v.numPlayers} order={t.order} status={status} hint={hint} data-k={key} data-testid={`task-${seat}-${j}`}
         class={`${mine ? "mine" : "mini"} ${hid.has(key) ? "grp-hid" : ""} ${p ? `pulse-${p}` : ""}`} onClick={() => c.on.infoTask(seat, i)} />
@@ -751,6 +814,8 @@ function Panel({ c, seat, pos }: { c: Ctx; seat: number; pos: "me" | "opp" }) {
         {isBot && <span class="grp-badge">bot{info?.botLevel ? <span class="grp-lv"> · {cap(info.botLevel)}</span> : null}</span>}
         {away && <span class="grp-badge wait">{info?.status === "disconnected" || info?.connected === false ? "offline" : "away"}</span>}
         {v.phase === "signal" && v.signal?.step === "pass" && sv.picked && <span class="grp-badge ok">chose</span>}
+        {v.phase === "signal" && v.signal?.step === "vote" && v.signal.votes[seat] !== null && <span class={`grp-badge ${v.signal.votes[seat] === "none" ? "wait" : "ok"}`}>{v.signal.votes[seat] === "none" ? "no" : "yes"}</span>}
+        {extra > 0 && v.phase !== "missionEnd" && <button type="button" class="grp-badge extra" data-testid={`extra-${seat}`} title="One card stays unplayed in a 3-player game" aria-label="One extra card, never played" onClick={() => c.on.openHelp()}>+1 card, unplayed</button>}
         {pos === "me" && <>{hp}{wonEl}<CommSlot c={c} seat={seat} /></>}
       </div>
       {pos === "opp" && (

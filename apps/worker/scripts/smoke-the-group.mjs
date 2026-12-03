@@ -1,6 +1,7 @@
 // The Group smoke test against a running `wrangler dev` (default http://localhost:8787).
-// Private 4-player room: a human plays with the engine's bot through draft, a distress signal (called once),
-// card passing, communication and play; the mission ends and the server auto-starts the next one.
+// Private 4-player room: a human plays with the engine's bots through draft (incl. passing), the distress-signal vote,
+// communication and play; the mission ends and the server auto-starts the next one. A second room with four scripted
+// humans checks the unanimous signal (card passing), predictions and the "new tasks" retry.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,11 +28,11 @@ async function get(path) {
   return { status: r.status, body: await r.json() };
 }
 
-const seen = { taskTaken: 0, signalCalled: false, passed: 0, signalDone: false, commHuman: false, plays: 0, botPlays: 0, ended: null, next: false, errors: [] };
+const seen = { taskTaken: 0, signalVotes: 0, passed: 0, signalDone: false, predicted: 0, commHuman: false, plays: 0, botPlays: 0, ended: null, next: false, errors: [] };
 let called = false;
 
-function client(code, name, playerId = rid(), drive = false) {
-  const c = { playerId, name, seat: null, view: null, lastSent: -1, commSent: false, ws: new WebSocket(`${WS}/api/the-group/rooms/${code}/ws`) };
+function client(code, name, playerId = rid(), drive = false, vote = null) {
+  const c = { playerId, name, seat: null, view: null, lastSent: -1, commSent: false, vote, ws: new WebSocket(`${WS}/api/the-group/rooms/${code}/ws`) };
   c.ws.addEventListener("open", () => c.ws.send(JSON.stringify({ t: "hello", playerId, name })));
   c.ws.addEventListener("message", (ev) => {
     const m = JSON.parse(ev.data);
@@ -43,7 +44,8 @@ function client(code, name, playerId = rid(), drive = false) {
       if (!drive) return;
       for (const e of m.events) {
         if (e.type === "taskTaken") seen.taskTaken++;
-        if (e.type === "signalCalled") seen.signalCalled = true;
+        if (e.type === "signalVote") seen.signalVotes++;
+        if (e.type === "predicted") seen.predicted++;
         if (e.type === "cardPassed") seen.passed++;
         if (e.type === "signalDone") seen.signalDone = true;
         if (e.type === "play") { seen.plays++; if (e.seat !== c.seat) seen.botPlays++; }
@@ -64,8 +66,13 @@ function step(c) {
   let action = null;
   if (v.phase === "draft" && v.turn === me) action = chooseBotAction(v, "normal");
   else if (v.phase === "signal" && v.signal) {
-    if (v.signal.step === "vote" && v.turn === me) action = !called ? (called = true, { type: "callSignal" }) : { type: "skipSignal" };
+    if (v.signal.step === "vote" && v.turn === me) {
+      const earlier = v.signal.votes.find((x) => x === "left" || x === "right");
+      action = c.vote ? { type: "signalVote", choice: earlier ?? c.vote } : !called ? (called = true, { type: "signalVote", choice: "left" }) : { type: "signalVote", choice: "none" };
+    }
     else if (v.signal.step === "pass" && !v.seats[me].picked) action = chooseBotAction(v, "normal");
+  } else if (v.phase === "predict") {
+    if (v.tasks.some((t) => t.owner === me && t.prediction === null && !t.predicted)) action = chooseBotAction(v, "normal");
   } else if (v.phase === "play") {
     // Communicate out of turn once, while the trick is empty.
     const hand = v.seats[me].hand ?? [];
@@ -109,14 +116,14 @@ seen.errors = [];
 send(A, { t: "start" });
 await sleep(500);
 // A stale action must be rejected (no state change).
-send(A, { t: "action", version: (A.view?.version ?? 0) + 7, action: { type: "skipSignal" } });
+send(A, { t: "action", version: (A.view?.version ?? 0) + 7, action: { type: "signalVote", choice: "none" } });
 await sleep(300);
 const staleOk = seen.errors.some((e) => e.code === "stale");
 seen.errors = seen.errors.filter((e) => e.code !== "stale");
 
 for (let i = 0; i < 700 && !seen.next; i++) await sleep(500);
 console.log("seen", JSON.stringify({ ...seen, errors: seen.errors.map((e) => e.code) }));
-const playOk = seen.taskTaken >= 1 && seen.signalCalled && seen.signalDone && seen.passed >= 4 && seen.commHuman && seen.botPlays > 0 && !!seen.ended && seen.next && seen.errors.length === 0;
+const playOk = seen.taskTaken >= 1 && seen.signalVotes >= 1 && seen.commHuman && seen.botPlays > 0 && !!seen.ended && seen.next && seen.errors.length === 0;
 
 // 2. stats & lobby
 const stats = await (await fetch(BASE + "/api/stats")).json();
@@ -150,7 +157,61 @@ const joinOk = qp.status === 200 && B.seat !== null && C.seat !== null && qp.bod
 console.log("quickplay joined", qp.body.code, "seats", B.seat, C.seat, joinOk ? "ok" : "BAD");
 
 A.ws.close(); B.ws.close(); C.ws.close();
-const ok = lobbyOk && cfgOk && strictOk && staleOk && playOk && statsOk && lobOk && freshOk && badOk && joinOk;
-console.log({ lobbyOk, cfgOk, strictOk, staleOk, playOk, statsOk, lobOk, freshOk, badOk, joinOk });
+
+// 5. four scripted humans: unanimous signal (card passing in both directions of travel), predictions, new-tasks retry.
+const team = [];
+const sawH = { signalDone: 0, dirs: new Set(), passed: 0, predicted: 0, newDeal: 0, errors: [] };
+const idsH = [rid(), rid(), rid(), rid()];
+const createdH = await post("/rooms", { playerId: idsH[0], isPublic: false, numPlayers: 4, botLevel: "normal", mode: "free", targetDifficulty: 10 });
+const codeH = createdH.body.code;
+let lastMission = null;
+for (let i = 0; i < 4; i++) {
+  const cl = { seat: null, view: null, lastSent: -1, ws: new WebSocket(`${WS}/api/the-group/rooms/${codeH}/ws`), id: idsH[i], first: i === 0 };
+  cl.ws.addEventListener("open", () => cl.ws.send(JSON.stringify({ t: "hello", playerId: cl.id, name: "H" + i })));
+  cl.ws.addEventListener("message", (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.t === "welcome" || m.t === "room") { cl.seat = m.t === "welcome" ? m.you.seat : m.youSeat; return; }
+    if (m.t === "error") { sawH.errors.push(m.code); return; }
+    if (m.t !== "state") return;
+    cl.view = m.view;
+    for (const e of m.events) {
+      if (cl.first && e.type === "signalDone") { sawH.signalDone++; sawH.dirs.add(e.direction); }
+      if (cl.first && e.type === "cardPassed") sawH.passed++;
+      if (cl.first && e.type === "predicted") sawH.predicted++;
+      if (cl.first && e.type === "missionStart") sawH.newDeal++;
+    }
+    const v = m.view;
+    if (v.viewer === null || cl.lastSent === v.version) return;
+    const me = v.viewer;
+    let action = null;
+    if (v.phase === "draft" && v.turn === me) action = chooseBotAction(v, "normal");
+    else if (v.phase === "signal" && v.signal) {
+      if (v.signal.step === "vote" && v.turn === me) action = { type: "signalVote", choice: v.signal.votes.find((x) => x === "left" || x === "right") ?? (sawH.signalDone === 0 ? "left" : "right") };
+      else if (v.signal.step === "pass" && !v.seats[me].picked) action = chooseBotAction(v, "normal");
+    } else if (v.phase === "predict") {
+      if (v.tasks.some((t) => t.owner === me && !t.predicted && t.prediction === null)) action = chooseBotAction(v, "normal");
+    } else if (v.phase === "play" && v.turn === me) action = chooseBotAction(v, "normal");
+    else if (v.phase === "missionEnd" && cl.first && !v.result.success && lastMission !== v.version) {
+      lastMission = v.version;
+      cl.lastSent = v.version;
+      return cl.ws.send(JSON.stringify({ t: "nextMission", newTasks: true }));
+    }
+    if (!action) return;
+    cl.lastSent = v.version;
+    cl.ws.send(JSON.stringify({ t: "action", version: v.version, action }));
+  });
+  team.push(cl);
+}
+await sleep(800);
+for (let i = 1; i < 4; i++) team[i].ws.send(JSON.stringify({ t: "sit", seat: i }));
+await sleep(500);
+team[0].ws.send(JSON.stringify({ t: "start" }));
+for (let i = 0; i < 240 && sawH.signalDone < 2; i++) await sleep(500);
+const teamOk = sawH.signalDone >= 2 && sawH.dirs.size === 2 && sawH.passed >= 8 && sawH.errors.every((c) => c === "stale" || c === "seat_taken");
+console.log("four humans", JSON.stringify({ ...sawH, dirs: [...sawH.dirs] }), teamOk ? "ok" : "BAD");
+for (const t of team) t.ws.close();
+
+const ok = lobbyOk && cfgOk && strictOk && staleOk && playOk && statsOk && lobOk && freshOk && badOk && joinOk && teamOk;
+console.log({ lobbyOk, cfgOk, strictOk, staleOk, playOk, statsOk, lobOk, freshOk, badOk, joinOk, teamOk });
 console.log(ok ? "SMOKE OK" : "SMOKE FAILED");
 process.exit(ok ? 0 : 1);

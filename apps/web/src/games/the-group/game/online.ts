@@ -73,6 +73,6 @@ export class OnlineGame extends Emitter implements GameController {
   stillHere() { this.conn.send({ t: "stillHere" }); }
   start() { this.conn.send({ t: "start" }); }
   send(action: Action) { return this.conn.send({ t: "action", action, version: this.view?.version ?? 0 }); }
-  nextMission() { this.conn.send({ t: "nextMission" }); }
+  nextMission(newTasks = false) { this.conn.send({ t: "nextMission", ...(newTasks ? { newTasks: true } : {}) }); }
   dispose() { this.conn.close(); }
 }
