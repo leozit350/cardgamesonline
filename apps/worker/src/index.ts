@@ -525,8 +525,8 @@ export default {
         const n = body.numPlayers === undefined ? BC_DEFAULT_PLAYERS : body.numPlayers;
         if (!isBcPlayerCount(n)) return json({ error: "bad_num_players" }, 400, cors);
         const isPublic = body.isPublic === true;
-        if (body.botLevel !== undefined && body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard") return json({ error: "bad_bot_level" }, 400, cors);
-        const botLevel = body.botLevel as "easy" | "normal" | "hard" | undefined;
+        if (body.botLevel !== undefined && body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard" && body.botLevel !== "inhuman") return json({ error: "bad_bot_level" }, 400, cors);
+        const botLevel = body.botLevel as "easy" | "normal" | "hard" | "inhuman" | undefined;
         for (let i = 0; i < 8; i++) {
           const code = generateCode();
           const room = env.BEETLE_ROOM.get(env.BEETLE_ROOM.idFromName(code));

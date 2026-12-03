@@ -8,7 +8,7 @@ import { roomHash, soloHash } from "../routes";
 import { Logo } from "./Art";
 import { HowTo } from "./HowTo";
 
-const LEVELS: { v: BotLevel; t: string }[] = [{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }];
+const LEVELS: { v: BotLevel; t: string }[] = [{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }, { v: "inhuman", t: "Inhuman" }];
 const COUNTS = SUPPORTED_PLAYER_COUNTS.map((n) => ({ v: n as PlayerCount, t: String(n) }));
 
 export function Home() {
