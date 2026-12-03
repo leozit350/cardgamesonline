@@ -29,6 +29,18 @@ drop into a game in progress (you take over a bot's seat), or play solo against 
   Every show and scout is animated from the exact hand positions involved.
 - Solo mode that runs entirely in the browser
 
+### Frame-0 (2–4 players)
+
+Hang ten numbered canvases in a row of picture frames and get them in rising order, lowest on
+the left. On your turn draw from the deck or the discard pile, then swap the card into any slot
+(the old card goes face up on the discard pile). Complete all ten in order and call
+**Frame-0!** for 75 points; everyone else scores 5 per card in their rising run from slot 1.
+First to 500 wins. Online rooms, quick play with bots, and a solo mode; every draw and swap is
+animated from the exact piles and slots involved.
+
+> Frame-0 is an unofficial fan recreation of the rules of the card game **Rack-O**. It is not
+> affiliated with or endorsed by its publisher. All art, names and visual design are original.
+
 ## Layout
 
 | Path | What |
