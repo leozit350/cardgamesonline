@@ -490,7 +490,20 @@ special 2-player setup, so none is implemented; the setup lives in `playerCounts
 
 ## Bot level, AFK and away handling
 
-- **Private rooms** have one visible `botLevel` (easy/normal/hard, default normal) used by every bot seat,
+- **Levels**: easy, normal, hard, inhuman. Inhuman is an honest (PlayerView-only) search bot with a large
+  time budget (about 0.4–1.5 s per decision); it is offered in solo and private rooms, never in public rooms.
+- **Where bots run**: easy/normal run on the server. Hard and inhuman never run on the server (Workers CPU
+  limits): the room sends `botTurn { seat, level, view, delayMs }` to one connected, seated human whose
+  `hello` had `canBot: true` (sticky "driver"), the browser computes the move in a Web Worker
+  (`shared/botRunner.ts` + each game's `game/bot.worker.ts`) and answers `botAction { seat, action, version }`
+  after `delayMs`. The server accepts it only from that driver for the pending seat/version and applies it
+  like any move. A fallback timer (delay + `CLIENT_BOT_BUDGET_MS[level]` + a few seconds) plays a cheap
+  normal-level move if no answer arrives, so nothing stalls without a capable browser. Trade-off (accepted):
+  the driver's browser sees that bot's hand. Solo games run hard/inhuman in the same Web Worker.
+- **Per-bot levels**: every bot seat has its own level. Private-room hosts set one with
+  `seatLevel { seat, level }` (lobby or mid-game) or all at once with `config { botLevel }`; solo setup has
+  an "All bots" control plus one per bot (`levels=` in the solo URL, `level=` still applies to all).
+- **Private rooms** have a visible default `botLevel` (default normal) used for new bot seats,
   including bots that take over. It is set at creation (`POST /api/rooms { botLevel? }`) and the host can
   change it with `config { botLevel }` in the lobby and also mid-game (never `numPlayers` mid-game).
   **Public rooms** have no difficulty option: every bot seat gets a random level (re-rolled for each new
