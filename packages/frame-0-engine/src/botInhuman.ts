@@ -18,8 +18,9 @@ const WIN = 1e6;
 const HORIZON = 40; // own turns simulated per rollout
 const CHASE_TURNS = 14; // own turns a "keep building the run" rollout may continue
 const FRAME_POINTS = 75;
+const Z_SWITCH = 1.2;
 /** Chance per own turn that an opponent calls first (per opponent). Calibrated against hard bots. */
-const HAZARD_PER_OPP = 0.012;
+const HAZARD_TOTAL = 0.1; // measured: hard bots end a round about every 10 own turns
 
 export interface InhumanOptions {
   budgetMs?: number;
@@ -211,21 +212,44 @@ export function chooseInhuman(view: PlayerView, rng: () => number, opts: Inhuman
 
   const opp = n - 1;
   const surv: number[] = [1];
-  for (let t = 1; t <= HORIZON + CHASE_TURNS + 2; t++) surv.push(surv[t - 1] * (1 - Math.min(0.5, HAZARD_PER_OPP * opp)));
+  for (let t = 1; t <= HORIZON + CHASE_TURNS + 2; t++) surv.push(surv[t - 1] * (1 - HAZARD_TOTAL));
   const m: Model = { maxCard, opp, surv, rng };
   const buf: number[] = [];
   const work: number[] = [];
   const top0 = view.discardTop ?? 0;
 
-  // Batches of samples until time or work cap runs out.
-  const sampleLoop = (candidates: number, fn: (seq: number[], sums: number[]) => void): { sums: number[]; count: number } => {
+  // Batches of samples until time or work cap runs out. fn adds each candidate's value for one sampled
+  // future into vals; the loop keeps paired differences against candidate `base` (the hard policy's own choice).
+  const sampleLoop = (candidates: number, base: number, fn: (seq: number[], vals: number[]) => void): { sums: number[]; count: number; pick: () => number } => {
     const sums = new Array<number>(candidates).fill(0);
+    const sq = new Array<number>(candidates).fill(0);
+    const vals = new Array<number>(candidates).fill(0);
     let count = 0;
     while (count < cap) {
-      for (let b = 0; b < 8 && count < cap; b++, count++) fn(shuffled(unseen, rng, buf), sums);
+      for (let b = 0; b < 8 && count < cap; b++, count++) {
+        fn(shuffled(unseen, rng, buf), vals);
+        for (let k = 0; k < candidates; k++) {
+          const d = vals[k] - vals[base];
+          sums[k] += d;
+          sq[k] += d * d;
+        }
+      }
       if (timeUp()) break;
     }
-    return { sums, count };
+    // Move off the hard policy's choice only when the paired advantage is statistically clear (noise guard).
+    const pick = (): number => {
+      let bi = base;
+      let bz = 0;
+      for (let k = 0; k < candidates; k++) {
+        if (k === base || count < 2) continue;
+        const mean = sums[k] / count;
+        const varr = Math.max(1e-9, (sq[k] / count - mean * mean) / (count - 1));
+        const z = mean / Math.sqrt(varr);
+        if (mean > 0 && z > Z_SWITCH && z > bz) { bz = z; bi = k; }
+      }
+      return bi;
+    };
+    return { sums, count, pick };
   };
   const copy = (): number[] => {
     for (let i = 0; i < RACK_SIZE; i++) work[i] = frame[i];
@@ -239,19 +263,25 @@ export function chooseInhuman(view: PlayerView, rng: () => number, opts: Inhuman
     // Nothing to gain: a run of 6+ is the maximum, and short of a decent chance of improving, take the points.
     if (base >= 400 || view.deckSize < 8) return { type: "call" };
     const mineFirst = view.step === "draw";
-    const r = sampleLoop(1, (seq, sums) => {
+    // candidate 0 = call now (fixed value), candidate 1 = keep building
+    const r = sampleLoop(2, 0, (seq, vals) => {
       const f = copy();
-      sums[0] += rollout(m, f, top0, seq, 0, 0, base, mineFirst);
+      vals[0] = callV;
+      vals[1] = rollout(m, f, top0, seq, 0, 0, base, mineFirst);
     });
-    const contV = r.sums[0] / Math.max(1, r.count);
-    if (contV > callV + 1) return view.step === "call" ? { type: "pass" } : { type: "draw", from: "deck" };
+    if (r.pick() === 1) return view.step === "call" ? { type: "pass" } : { type: "draw", from: "deck" };
     return { type: "call" };
   }
 
   // --- draw step: discard pile or deck ---
   if (view.step === "draw") {
     const dc = view.discardTop as Card;
-    const r = sampleLoop(2, (seq, sums) => {
+    const hardTakesDiscard = (() => {
+      const f = copy();
+      bestSlot(f, dc, evalHard(frame, maxCard), maxCard);
+      return bp[0] > 4;
+    })();
+    const r = sampleLoop(2, hardTakesDiscard ? 0 : 1, (seq, sums) => {
       // option 0: take the discard card, hard-placement
       const cur = evalHard(frame, maxCard);
       let f = copy();
@@ -259,7 +289,7 @@ export function chooseInhuman(view: PlayerView, rng: () => number, opts: Inhuman
       let s = bp[1];
       let old = f[s];
       f[s] = dc;
-      sums[0] += isAsc(f) ? callValue(m, f, 1) : rollout(m, f, old, seq, 0, 1, -1, false);
+      sums[0] = isAsc(f) ? callValue(m, f, 1) : rollout(m, f, old, seq, 0, 1, -1, false);
       // option 1: deck card, placed or discarded by the hard policy
       f = copy();
       const c = seq[0];
@@ -268,11 +298,10 @@ export function chooseInhuman(view: PlayerView, rng: () => number, opts: Inhuman
         s = bp[1];
         old = f[s];
         f[s] = c;
-        sums[1] += isAsc(f) ? callValue(m, f, 1) : rollout(m, f, old, seq, 1, 1, -1, false);
-      } else sums[1] += rollout(m, f, c, seq, 1, 1, -1, false);
+        sums[1] = isAsc(f) ? callValue(m, f, 1) : rollout(m, f, old, seq, 1, 1, -1, false);
+      } else sums[1] = rollout(m, f, c, seq, 1, 1, -1, false);
     });
-    // slight lean to the deck when the two are close: its value is an average over many cards (noise-robust)
-    return { type: "draw", from: r.sums[0] > r.sums[1] + 0.1 * r.count ? "discard" : "deck" };
+    return { type: "draw", from: r.pick() === 0 ? "discard" : "deck" };
   }
 
   // --- place step ---
@@ -296,7 +325,8 @@ export function chooseInhuman(view: PlayerView, rng: () => number, opts: Inhuman
   if (fromDeck) cands.push(-1);
   if (cands.length === 1) return { type: "place", slot: cands[0] };
   const chaseBase = ascNow ? runBonus(frame) : -1;
-  const r = sampleLoop(cands.length, (seq, sums) => {
+  const hardKeeps = !fromDeck || gains[0].g > 0.5;
+  const r = sampleLoop(cands.length, hardKeeps ? 0 : cands.length - 1, (seq, sums) => {
     for (let k = 0; k < cands.length; k++) {
       const f = copy();
       const s = cands[k];
@@ -305,10 +335,9 @@ export function chooseInhuman(view: PlayerView, rng: () => number, opts: Inhuman
         top = f[s];
         f[s] = drawn;
       } else top = drawn;
-      sums[k] += isAsc(f) ? callValue(m, f, 1) : rollout(m, f, top, seq, 0, 1, s < 0 ? chaseBase : -1, false);
+      sums[k] = isAsc(f) ? callValue(m, f, 1) : rollout(m, f, top, seq, 0, 1, s < 0 ? chaseBase : -1, false);
     }
   });
-  let bi = 0;
-  for (let k = 1; k < cands.length; k++) if (r.sums[k] > r.sums[bi]) bi = k;
+  const bi = r.pick();
   return cands[bi] >= 0 ? { type: "place", slot: cands[bi] } : { type: "discard" };
 }
