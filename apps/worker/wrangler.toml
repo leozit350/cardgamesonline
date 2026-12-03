@@ -53,6 +53,14 @@ class_name = "PredictionRoom"
 name = "PREDICTION_LOBBY"
 class_name = "PredictionLobby"
 
+[[durable_objects.bindings]]
+name = "INSURRECTION_ROOM"
+class_name = "InsurrectionRoom"
+
+[[durable_objects.bindings]]
+name = "INSURRECTION_LOBBY"
+class_name = "InsurrectionLobby"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room", "Lobby"]
@@ -77,3 +85,7 @@ new_sqlite_classes = ["WolfRoom", "WolfLobby"]
 [[migrations]]
 tag = "v6"
 new_sqlite_classes = ["PredictionRoom", "PredictionLobby"]
+
+[[migrations]]
+tag = "v8"
+new_sqlite_classes = ["InsurrectionRoom", "InsurrectionLobby"]
