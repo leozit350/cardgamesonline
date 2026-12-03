@@ -160,9 +160,16 @@ describe("Frame-0 and scoring", () => {
   it("calling Frame-0 ends the round: 75 for the caller, 5 x prefix for others", () => {
     const s = nearWin();
     const a = apply(s, 0, { type: "draw", from: "deck" }).state;
-    const r = apply(a, 0, { type: "place", slot: 9 });
-    expect(r.events.map((e) => e.type)).toEqual(["place", "frame0", "roundEnd"]);
-    const end = r.events[2];
+    const placed = apply(a, 0, { type: "place", slot: 9 });
+    expect(placed.events.map((e) => e.type)).toEqual(["place"]);
+    expect(placed.state.step).toBe("call");
+    expect(placed.state.turn).toBe(0);
+    expect(placed.state.phase).toBe("play");
+    expect(legalActions(placed.state, 0)).toEqual([{ type: "call" }, { type: "pass" }]);
+    expect(legalActions(placed.state, 1)).toEqual([]);
+    const r = apply(placed.state, 0, { type: "call" });
+    expect(r.events.map((e) => e.type)).toEqual(["frame0", "roundEnd"]);
+    const end = r.events[1];
     expect(end).toMatchObject({ type: "roundEnd", winner: 0, reason: "frame0", scores: [75, 15, 5], prefixLengths: [10, 3, 1] });
     expect(r.state.phase).toBe("roundEnd");
     expect(r.state.roundWinner).toBe(0);
@@ -176,14 +183,77 @@ describe("Frame-0 and scoring", () => {
   it("a discard-drawn winning card also calls Frame-0", () => {
     const s = { ...nearWin(), discard: [10] };
     const a = apply(s, 0, { type: "draw", from: "discard" }).state;
-    expect(apply(a, 0, { type: "place", slot: 9 }).state.roundWinner).toBe(0);
+    const c = apply(a, 0, { type: "place", slot: 9 }).state;
+    expect(apply(c, 0, { type: "call" }).state.roundWinner).toBe(0);
   });
-  it("the round ends on any turn that leaves the frame ascending", () => {
+  it("a discard of the drawn card that leaves the frame ascending also opens the call step", () => {
     const s = nearWin();
     const players = clone(s.players);
     players[0].frame = ASC.slice();
     const a = apply({ ...s, players }, 0, { type: "draw", from: "deck" }).state;
-    expect(apply(a, 0, { type: "discard" }).state.phase).toBe("roundEnd");
+    const d = apply(a, 0, { type: "discard" }).state;
+    expect(d.phase).toBe("play");
+    expect(d.step).toBe("call");
+  });
+  it("passing keeps playing: turn moves on, counts as a completed turn, can call at the next own turn", () => {
+    const s = nearWin();
+    const a = apply(s, 0, { type: "draw", from: "deck" }).state;
+    const c = apply(a, 0, { type: "place", slot: 9 }).state;
+    expect(c.turnsThisRound).toBe(0);
+    const r = apply(c, 0, { type: "pass" });
+    expect(r.events).toEqual([{ type: "pass", seat: 0 }]);
+    expect(r.state.turn).toBe(1);
+    expect(r.state.step).toBe("draw");
+    expect(r.state.turnsThisRound).toBe(1);
+    expect(r.state.phase).toBe("play");
+    expect(legalActions(r.state, 1).some((x) => x.type === "call")).toBe(false);
+    let t = r.state;
+    for (const seat of [1, 2]) {
+      t = apply(t, seat, { type: "draw", from: "deck" }).state;
+      t = apply(t, seat, { type: "discard" }).state;
+    }
+    expect(t.turn).toBe(0);
+    expect(legalActions(t, 0)).toContainEqual({ type: "call" });
+    const end = apply(t, 0, { type: "call" });
+    expect(end.events.map((e) => e.type)).toEqual(["frame0", "roundEnd"]);
+    expect(end.state.roundWinner).toBe(0);
+  });
+  it("illegal call / pass", () => {
+    const s = nearWin();
+    const bad = clone(s);
+    bad.players[0].frame = [1, 2, 3, 4, 5, 6, 7, 8, 30, 9];
+    expectRule(() => apply(bad, 0, { type: "call" }), "not_ascending");
+    expect(legalActions(bad, 0).some((x) => x.type === "call")).toBe(false);
+    expectRule(() => apply(s, 0, { type: "pass" }), "not_calling");
+    const a = apply(s, 0, { type: "draw", from: "deck" }).state;
+    expectRule(() => apply(a, 0, { type: "pass" }), "not_calling");
+    expectRule(() => apply(a, 0, { type: "call" }), "must_place");
+    const c = apply(a, 0, { type: "place", slot: 9 }).state;
+    expectRule(() => apply(c, 0, { type: "draw", from: "deck" }), "already_drawn");
+    expectRule(() => apply(c, 0, { type: "place", slot: 0 }), "must_draw");
+    expectRule(() => apply(c, 1, { type: "call" }), "not_your_turn");
+    // a non-ascending placement goes straight to the next seat
+    const b = apply(s, 0, { type: "draw", from: "deck" }).state;
+    const n = apply(b, 0, { type: "place", slot: 0 }).state;
+    expect(n.turn).toBe(1);
+    expect(n.step).toBe("draw");
+  });
+  it("calls and passes do not mutate their input", () => {
+    const s = nearWin();
+    const c = apply(apply(s, 0, { type: "draw", from: "deck" }).state, 0, { type: "place", slot: 9 }).state;
+    const snap = JSON.stringify(c);
+    apply(c, 0, { type: "call" });
+    apply(c, 0, { type: "pass" });
+    expect(JSON.stringify(c)).toBe(snap);
+  });
+  it("stalemate counter counts a passed turn; the cap ends the round after a pass", () => {
+    let s = nearWin();
+    s = { ...s, turnsThisRound: 299 };
+    const c = apply(apply(s, 0, { type: "draw", from: "deck" }).state, 0, { type: "place", slot: 9 }).state;
+    expect(c.turnsThisRound).toBe(299);
+    const r = apply(c, 0, { type: "pass" });
+    expect(r.events.map((e) => e.type)).toEqual(["pass", "roundEnd"]);
+    expect(r.state.roundWinner).toBeNull();
   });
   it("stalemate after 300 turns, everyone scores prefix", () => {
     let s = nearWin();
@@ -199,7 +269,7 @@ describe("Frame-0 and scoring", () => {
     let s = nearWin();
     s.players.forEach((p, i) => (p.roundScores = [[430, 100, 430][i]]));
     s = { ...s, phase: "play" };
-    const r = apply(apply(s, 0, { type: "draw", from: "deck" }).state, 0, { type: "place", slot: 9 });
+    const r = apply(apply(apply(s, 0, { type: "draw", from: "deck" }).state, 0, { type: "place", slot: 9 }).state, 0, { type: "call" });
     expect(r.state.phase).toBe("gameOver");
     expect(r.events[r.events.length - 1]).toEqual({ type: "gameOver", totals: [505, 115, 435], winners: [0] });
     // tie
@@ -216,7 +286,7 @@ describe("Frame-0 and scoring", () => {
   it("below target goes to roundEnd; custom targetScore honoured", () => {
     let s = nearWin();
     s = { ...s, config: { ...s.config, targetScore: 75 } };
-    const r = apply(apply(s, 0, { type: "draw", from: "deck" }).state, 0, { type: "place", slot: 9 });
+    const r = apply(apply(apply(s, 0, { type: "draw", from: "deck" }).state, 0, { type: "place", slot: 9 }).state, 0, { type: "call" });
     expect(r.state.phase).toBe("gameOver");
   });
 });

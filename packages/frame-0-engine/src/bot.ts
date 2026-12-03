@@ -85,6 +85,8 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
   const noise = amp > 0 ? () => (rng() - 0.5) * amp : () => 0;
   const cur = evaluate(frame, maxCard, level);
 
+  if (view.step === "call" || isFrame0(frame)) return { type: "call" };
+
   if (view.step === "draw") {
     const deckOk = canDrawDeck(view.deckSize, view.discardCount);
     if (!deckOk) return { type: "draw", from: "discard" };

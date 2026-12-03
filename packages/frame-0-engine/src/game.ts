@@ -88,12 +88,19 @@ function endRound(s: GameState, winner: number | null, events: GameEvent[]): voi
 
 function finishTurn(s: GameState, seat: number, events: GameEvent[]): void {
   s.drawn = null;
+  if (isFrame0(s.players[seat].frame)) {
+    // Calling is optional: the player decides between calling Frame-0 and playing on.
+    s.step = "call";
+    return;
+  }
+  endTurn(s, seat, events);
+}
+
+function endTurn(s: GameState, seat: number, events: GameEvent[]): void {
+  s.drawn = null;
   s.step = "draw";
   s.turnsThisRound += 1;
-  if (isFrame0(s.players[seat].frame)) {
-    events.push({ type: "frame0", seat });
-    endRound(s, seat, events);
-  } else if (s.turnsThisRound >= MAX_ROUND_TURNS) {
+  if (s.turnsThisRound >= MAX_ROUND_TURNS) {
     endRound(s, null, events);
   } else {
     s.turn = (seat + 1) % s.config.numPlayers;
@@ -152,6 +159,21 @@ export function apply(state: GameState, seat: number, action: Action): ApplyResu
       finishTurn(s, seat, events);
       break;
     }
+    case "call": {
+      if (s.step === "place") throw new RuleError("must_place", "place or discard your drawn card first");
+      if (!isFrame0(p.frame)) throw new RuleError("not_ascending", "your frame is not in ascending order");
+      s.drawn = null;
+      s.step = "draw";
+      events.push({ type: "frame0", seat });
+      endRound(s, seat, events);
+      break;
+    }
+    case "pass": {
+      if (s.step !== "call") throw new RuleError("not_calling", "there is nothing to pass on");
+      events.push({ type: "pass", seat });
+      endTurn(s, seat, events);
+      break;
+    }
     default:
       throw new RuleError("bad_action", "unknown action");
   }
@@ -175,8 +197,10 @@ export function legalActions(state: GameState, seat: number): Action[] {
   if (state.step === "draw") {
     const out: Action[] = [{ type: "draw", from: "discard" }];
     if (canDrawDeck(state.deck.length, state.discard.length)) out.push({ type: "draw", from: "deck" });
+    if (isFrame0(state.players[seat].frame)) out.push({ type: "call" });
     return out;
   }
+  if (state.step === "call") return [{ type: "call" }, { type: "pass" }];
   const out: Action[] = [];
   for (let slot = 0; slot < RACK_SIZE; slot++) out.push({ type: "place", slot });
   if (state.drawn && state.drawn.from === "deck") out.push({ type: "discard" });

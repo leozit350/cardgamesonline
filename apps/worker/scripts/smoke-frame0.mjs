@@ -55,6 +55,8 @@ function play(c) {
   if (!v || v.viewer === null || v.phase !== "play" || v.turn !== v.viewer || c.lastSent === v.version) return;
   c.lastSent = v.version;
   seen.humanTurns++;
+  // chooseBotAction also handles the optional call step (step "call", or an ascending frame at step "draw"): it calls Frame-0.
+  if (v.step === "call") seen.callSteps = (seen.callSteps ?? 0) + 1;
   send(c, { t: "action", version: v.version, action: chooseBotAction(v, "normal") });
 }
 

@@ -1,4 +1,5 @@
 import { RACK_SIZE, PREFIX_POINTS } from "@cgo/frame-0-engine";
+import type { ComponentChildren } from "preact";
 import { Tile } from "./Card";
 
 export interface RackProps {
@@ -17,19 +18,23 @@ export interface RackProps {
   hid?: ReadonlySet<string>;
   hl?: ReadonlySet<string>;
   label: string;
+  /** Extra layers rendered inside the rack's own stacking context (flying / hovering cards at their slot's level). */
+  extra?: ComponentChildren;
+  /** Slot dimmed while a card hovers over it. */
+  dim?: number | null;
 }
 
 /**
  * A rack of overlapping cards, read from the bottom (slot 1, lowest) up to the top (slot 10, highest).
  * Each card covers most of the one above it, so every card shows a strip with its number in the corner.
  */
-export function Rack({ cards, seat, size, pre = 0, showPts, plates, place, hid, hl, label }: RackProps) {
+export function Rack({ cards, seat, size, pre = 0, showPts, plates, place, hid, hl, label, extra, dim }: RackProps) {
   const items = [];
   for (let i = 0; i < RACK_SIZE; i++) {
     const c = cards ? cards[i] ?? null : null;
     const key = `slot:${seat}:${i}`;
-    const cls = `f0-rk-c ${i < pre ? "ord" : ""} ${hid?.has(key) ? "f0-hid" : ""} ${hl?.has(key) ? "hl" : ""}`;
-    const style = { top: `calc(${RACK_SIZE - 1 - i} * var(--step))`, zIndex: RACK_SIZE - i + (hl?.has(key) ? 20 : 0) };
+    const cls = `f0-rk-c ${i < pre ? "ord" : ""} ${hid?.has(key) ? "f0-hid" : ""} ${hl?.has(key) ? "hl" : ""} ${dim === i ? "f0-dim" : ""}`;
+    const style = { top: `calc(${RACK_SIZE - 1 - i} * var(--step))`, zIndex: RACK_SIZE - i };
     const tile = <Tile v={c} pts={showPts && i < pre ? (i + 1) * PREFIX_POINTS : undefined} />;
     if (place) {
       items.push(
@@ -52,7 +57,7 @@ export function Rack({ cards, seat, size, pre = 0, showPts, plates, place, hid, 
           ))}
         </div>
       )}
-      <div class="f0-rk-stack">{items}</div>
+      <div class="f0-rk-stack" data-stack={seat}>{items}{extra}</div>
     </div>
   );
 }

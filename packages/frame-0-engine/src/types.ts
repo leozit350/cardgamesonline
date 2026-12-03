@@ -6,8 +6,9 @@ import type { PlayerCount } from "./playerCounts";
 export type Card = number;
 
 export type Phase = "play" | "roundEnd" | "gameOver";
-/** "draw": the active player must draw; "place": they hold a drawn card and must place/discard it. */
-export type Step = "draw" | "place";
+/** "draw": the active player must draw (or call, if their frame is in order); "place": they hold a drawn card and must place/discard it;
+ * "call": their frame is strictly ascending after placing, so they choose between calling Frame-0 and passing the turn. */
+export type Step = "draw" | "place" | "call";
 export type DrawSource = "deck" | "discard";
 
 export interface GameConfig {
@@ -44,6 +45,8 @@ export interface GameState {
 export type Action =
   | { type: "draw"; from: DrawSource }
   | { type: "place"; slot: number } // drawn card goes into slot; the slot's old card goes face up on the discard pile
+  | { type: "call" } // Frame-0! Only while the actor's own frame is strictly ascending (step "call", or step "draw")
+  | { type: "pass" } // step "call" only: decline to call and end the turn
   | { type: "discard" }; // only after a deck draw: the drawn card goes onto the discard pile
 
 /** Events are public. Hidden information is omitted (null / absent). */
@@ -60,6 +63,7 @@ export type GameEvent =
     }
   | { type: "discardDrawn"; seat: number; card: Card } // deck-drawn card goes face up on the discard pile
   | { type: "reshuffle"; deckSize: number }
+  | { type: "pass"; seat: number } // the seat had an ascending frame and chose to keep playing (nothing else is revealed)
   | { type: "frame0"; seat: number }
   | {
       type: "roundEnd";

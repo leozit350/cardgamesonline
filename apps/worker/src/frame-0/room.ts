@@ -63,6 +63,10 @@ function parseAction(a: any): Action | null {
       return isInt(a.slot, 0, 99) ? { type: "place", slot: a.slot } : null;
     case "discard":
       return { type: "discard" };
+    case "call":
+      return { type: "call" };
+    case "pass":
+      return { type: "pass" };
     default:
       return null;
   }
@@ -504,7 +508,7 @@ export class Frame0Room extends DurableObject<Env> {
     const before = m.status;
     this.state = res.state;
     this.lastEvents = res.events;
-    const actor = res.events.find((e) => e.type === "draw" || e.type === "place" || e.type === "discardDrawn") as { seat: number } | undefined;
+    const actor = res.events.find((e) => e.type === "draw" || e.type === "place" || e.type === "discardDrawn" || e.type === "pass" || e.type === "frame0") as { seat: number } | undefined;
     this.lastActorWasBot = actor ? m.seats[actor.seat]?.kind === "bot" : true;
     if (res.state.phase === "gameOver") m.status = "finished";
     if (res.state.phase === "roundEnd") m.nextVotes = [];

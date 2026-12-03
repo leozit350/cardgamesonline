@@ -33,11 +33,12 @@ drop into a game in progress (you take over a bot's seat), or play solo against 
 
 Hold a rack of ten overlapping numbered cards and get them in rising order, lowest at the
 bottom. Opponents' racks stay hidden (you see which slot they replace, but have to remember it). On your turn draw from the deck or the discard pile, then swap the card into any slot
-(the old card goes face up on the discard pile). Complete all ten in order and call
-**Frame-0!** for 75 points; everyone else scores 5 per card in their rising run from slot 1.
+(the old card goes face up on the discard pile). Complete all ten in order and you may call
+**Frame-0!** for 75 points, or keep playing if you prefer (calling is optional); everyone else
+scores 5 per card in their rising run from slot 1.
 First to 500 wins. Online rooms, quick play with bots, and a solo mode; every draw and swap is
-animated from the exact piles and slots involved, and you can drag a card straight from a pile
-into your rack.
+animated from the exact piles and slots involved, and you drag cards straight from a pile into
+your rack (or a deck card onto the discard pile); a drawn card rests lifted on its pile.
 
 > Frame-0 is an unofficial fan recreation of the rules of the card game **Rack-O**. It is not
 > affiliated with or endorsed by its publisher. All art, names and visual design are original.
