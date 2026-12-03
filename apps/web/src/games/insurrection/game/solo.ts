@@ -1,0 +1,142 @@
+import {
+  WINDOW_MS, animationMs, apply as applyAction, botDelayMs, chooseBotAction, legalActions, newGame, viewFor,
+  type Action, type BotLevel, type GameEvent, type GameState, type PlayerCount, type PlayerView, type SeatInfo,
+} from "@cgo/insurrection-engine";
+import { getName } from "../../../shared/playerId";
+import { Emitter, type GameController, type Update } from "./controller";
+
+const BOT_NAMES = ["Amara", "Bruno", "Cleo", "Dara", "Emil", "Farah", "Goran", "Hana", "Iris", "Jovan"];
+
+export class SoloGame extends Emitter implements GameController {
+  readonly kind = "solo" as const;
+  view: PlayerView | null = null;
+  readonly queue: Update[] = [];
+  seats: SeatInfo[] = [];
+  lastError: string | null = null;
+  connected = true;
+  state!: GameState;
+  private timers = new Set<ReturnType<typeof setTimeout>>();
+  private botTimer: ReturnType<typeof setTimeout> | null = null;
+  private winTimer: ReturnType<typeof setTimeout> | null = null;
+  private winStage = -1;
+  private winDeadline = 0;
+  private disposed = false;
+  private lastEvents: GameEvent[] = [];
+  private lastActorBot = false;
+  private lastWasAllow = false;
+
+  constructor(public level: BotLevel, public numPlayers: PlayerCount) {
+    super();
+    const names = BOT_NAMES.slice().sort(() => Math.random() - 0.5);
+    this.seats = [{ seat: 0, kind: "human", name: getName(), connected: true }];
+    for (let i = 1; i < numPlayers; i++) this.seats.push({ seat: i, kind: "bot", name: "Bot " + names[i - 1], connected: true, botLevel: level });
+    this.startGame();
+  }
+
+  private startGame() {
+    const r = newGame({ numPlayers: this.numPlayers, seed: (Math.random() * 2 ** 32) >>> 0 });
+    this.state = r.state;
+    this.lastActorBot = false;
+    this.winStage = -1;
+    this.publish(r.events);
+  }
+
+  private publish(events: GameEvent[]) {
+    const view = viewFor(this.state, 0);
+    this.lastEvents = events;
+    this.view = view;
+    const s = this.state;
+    let windowInMs: number | undefined;
+    if (s.phase === "window") {
+      if (this.winStage !== s.stageVersion) {
+        this.winStage = s.stageVersion;
+        if (this.winTimer) { clearTimeout(this.winTimer); this.timers.delete(this.winTimer); this.winTimer = null; }
+        this.winDeadline = Date.now() + animationMs(events) + WINDOW_MS;
+      }
+      windowInMs = Math.max(0, this.winDeadline - Date.now());
+    }
+    this.queue.push({ view, events, at: Date.now(), windowInMs });
+    this.emit();
+    this.schedule();
+  }
+
+  get botLevel() { return this.level; }
+  setLevel = (l: BotLevel) => {
+    this.level = l;
+    this.seats = this.seats.map((s) => (s.kind === "bot" ? { ...s, botLevel: l } : s));
+    this.emit();
+  };
+
+  private after(ms: number, fn: () => void) {
+    const t = setTimeout(() => { this.timers.delete(t); if (!this.disposed) fn(); }, ms);
+    this.timers.add(t);
+    return t;
+  }
+
+  private botToAct(): number {
+    const s = this.state;
+    const bot = (i: number) => i !== 0;
+    if (s.phase === "action") return bot(s.turn) ? s.turn : -1;
+    if (s.phase === "lose") return s.pending && bot(s.pending.loser!) ? s.pending.loser! : -1;
+    if (s.phase === "exchange") return s.pending && bot(s.pending.actor) ? s.pending.actor : -1;
+    if (s.phase === "window" && s.pending) {
+      const open = s.pending.eligible.filter((i) => !s.pending!.passed.includes(i) && bot(i));
+      return open.length ? open[Math.floor(Math.random() * open.length)] : -1;
+    }
+    return -1;
+  }
+
+  private schedule() {
+    if (this.botTimer) { clearTimeout(this.botTimer); this.timers.delete(this.botTimer); this.botTimer = null; }
+    const s = this.state;
+    if (s.phase === "gameOver") return;
+    if (s.phase === "window") {
+      if (!this.winTimer) {
+        const stage = s.stageVersion;
+        this.winTimer = this.after(Math.max(0, this.winDeadline - Date.now()), () => {
+          this.winTimer = null;
+          if (this.state.phase === "window" && this.state.stageVersion === stage) this.applyAndPublish(-1, { type: "windowTimeout" });
+        });
+      }
+    } else if (this.winTimer) { clearTimeout(this.winTimer); this.timers.delete(this.winTimer); this.winTimer = null; }
+    const seat = this.botToAct();
+    if (seat < 0) return;
+    let delay = botDelayMs(this.lastEvents, this.lastActorBot);
+    if (s.phase === "window") delay = this.lastWasAllow ? 350 + Math.random() * 450 : delay + Math.random() * 900;
+    this.botTimer = this.after(delay, () => { this.botTimer = null; this.botAct(); });
+  }
+
+  private botAct() {
+    const seat = this.botToAct();
+    if (seat < 0) return;
+    const s = this.state;
+    let a: Action;
+    try { a = chooseBotAction(viewFor(s, seat), this.seats[seat].botLevel ?? this.level); }
+    catch (e) { console.error("bot failed", e); a = legalActions(s, seat)[0]; }
+    this.applyAndPublish(seat, a);
+  }
+
+  private applyAndPublish(seat: number, action: Action) {
+    this.lastActorBot = seat !== 0;
+    const r = applyAction(this.state, seat, action);
+    this.state = r.state;
+    this.lastWasAllow = action.type === "allow";
+    this.publish(r.events);
+  }
+
+  send(action: Action): boolean {
+    try { this.applyAndPublish(0, action); this.lastError = null; return true; }
+    catch (e) {
+      this.lastError = e instanceof Error ? e.message : "Illegal move";
+      this.emit();
+      return false;
+    }
+  }
+
+  rematch() {
+    if (this.state.phase !== "gameOver") return;
+    this.startGame();
+  }
+
+  dispose() { this.disposed = true; this.timers.forEach(clearTimeout); this.timers.clear(); }
+}

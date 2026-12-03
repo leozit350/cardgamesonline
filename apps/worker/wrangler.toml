@@ -61,6 +61,14 @@ class_name = "BeetleRoom"
 name = "BEETLE_LOBBY"
 class_name = "BeetleLobby"
 
+[[durable_objects.bindings]]
+name = "INSURRECTION_ROOM"
+class_name = "InsurrectionRoom"
+
+[[durable_objects.bindings]]
+name = "INSURRECTION_LOBBY"
+class_name = "InsurrectionLobby"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room", "Lobby"]
@@ -89,3 +97,7 @@ new_sqlite_classes = ["PredictionRoom", "PredictionLobby"]
 [[migrations]]
 tag = "v7"
 new_sqlite_classes = ["BeetleRoom", "BeetleLobby"]
+
+[[migrations]]
+tag = "v8"
+new_sqlite_classes = ["InsurrectionRoom", "InsurrectionLobby"]

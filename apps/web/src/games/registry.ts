@@ -12,6 +12,8 @@ import { MAX_PLAYERS as PR_MAX, MIN_PLAYERS as PR_MIN } from "@cgo/prediction-en
 import { Thumb as PredictionThumb } from "./prediction/Thumb";
 import { MAX_PLAYERS as BC_MAX, MIN_PLAYERS as BC_MIN } from "@cgo/beetle-craps-engine";
 import { Thumb as BeetleThumb } from "./beetle-craps/Thumb";
+import { MAX_PLAYERS as IN_MAX, MIN_PLAYERS as IN_MIN } from "@cgo/insurrection-engine";
+import { Thumb as InsurrectionThumb } from "./insurrection/Thumb";
 import { Thumb as PickAndPlayThumb } from "./pick-and-play/Thumb";
 
 /** All games shown in the hub, in display order. A new game = its folder under games/ + one entry here. */
@@ -92,6 +94,17 @@ export const GAMES: GameEntry[] = [
     Thumb: BeetleThumb,
     statsKey: "beetle-craps",
     load: () => import("./beetle-craps"),
+  },
+  {
+    id: "insurrection",
+    name: "Insurrection",
+    tagline: "Bluff your way to power in a restless city-state, call out the liars and be the last faction standing.",
+    credit: "An unofficial fan recreation of the card game Coup (Rikki Tahta). Not affiliated.",
+    players: `${IN_MIN}–${IN_MAX} players`,
+    route: "#/insurrection",
+    Thumb: InsurrectionThumb,
+    statsKey: "insurrection",
+    load: () => import("./insurrection"),
   },
 ];
 

@@ -137,6 +137,22 @@ private rooms and solo mode.
 > Beetle Craps is an unofficial fan recreation of the rules of the card game **Cockroach Poker**
 > (Jacques Zeimet, Drei Magier Spiele). It is not affiliated with or endorsed by its publisher. All
 > art, names and visual design are original.
+### Insurrection (2–6 players)
+
+A bluffing game in a restless city-state. You hold two hidden influence cards and a few coins;
+on your turn you take one action, and the powerful ones need a role you may or may not actually
+hold. Anyone can challenge a claim, and the loser of a challenge gives up a card. Last faction
+with influence wins. Five original roles (Treasurer, Infiltrator, Corsair, Envoy, Sentinel), an
+8-second response window online (closes early once everyone has answered), and a live timeline of
+every claim, challenge and block.
+
+Tap an action (targeted ones: then tap an opponent) or drag it onto an opponent; actions that you
+would be bluffing are marked. Coins, revealed cards, replacements and exchanges are all animated.
+Online rooms (public or private), quick play with bots, bot difficulty choice and solo mode.
+
+> Insurrection is an unofficial fan recreation of the rules of the card game **Coup** (Rikki
+> Tahta, Indie Boards & Cards / La Mame Games). It is not affiliated with or endorsed by its
+> publisher. All art, names and visual design are original.
 
 ## Layout
 

@@ -11,6 +11,8 @@ import type { PredictionLobby } from "./prediction/lobby";
 import type { PredictionRoom } from "./prediction/room";
 import type { BeetleLobby } from "./beetle-craps/lobby";
 import type { BeetleRoom } from "./beetle-craps/room";
+import type { InsurrectionLobby } from "./insurrection/lobby";
+import type { InsurrectionRoom } from "./insurrection/room";
 import type { Frame0Room } from "./frame-0/room";
 
 export interface Env {
@@ -28,6 +30,8 @@ export interface Env {
   PREDICTION_LOBBY: DurableObjectNamespace<PredictionLobby>;
   BEETLE_ROOM: DurableObjectNamespace<BeetleRoom>;
   BEETLE_LOBBY: DurableObjectNamespace<BeetleLobby>;
+  INSURRECTION_ROOM: DurableObjectNamespace<InsurrectionRoom>;
+  INSURRECTION_LOBBY: DurableObjectNamespace<InsurrectionLobby>;
   ALLOWED_ORIGINS?: string;
   /** Optional test overrides (milliseconds, as strings). */
   TAKEOVER_MS?: string;

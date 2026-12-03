@@ -402,6 +402,51 @@ the most exactly-correct predictions, otherwise the victory is shared.
   pick a player who has not seen it and a claim. Deal, offer, peek flip, pass, reveal flip and the
   card landing in the taker's row are flights (translate + uniform scale only, real element hidden
   until landing).
+## Insurrection rules (authoritative for `packages/insurrection-engine`)
+
+Unofficial recreation of the rules of the bluffing card game Coup. 2-6 players; 15-card court deck,
+3 each of 5 roles: Treasurer, Infiltrator, Corsair, Envoy, Sentinel. Each player starts with 2 face-down
+influence cards and 2 coins (standard setup also for 2 players: the public rules summary gives no
+special 2-player setup, so none is implemented; the setup lives in `playerCounts.ts`). Random first player.
+
+- One action per turn: Income (+1); Foreign Aid (+2, blockable by anyone as Treasurer, not challengeable);
+  Overthrow (pay 7, target loses influence, unblockable; mandatory at 10+ coins); Tax (Treasurer, +3);
+  Assassinate (Infiltrator, pay 3 up front, target loses influence, target may block as Sentinel);
+  Steal (Corsair, up to 2 coins, target may block as Corsair or Envoy); Exchange (Envoy: draw 2,
+  keep as many as held, return the rest, deck reshuffled).
+- Challenge: any other living player may challenge a role claim (action or block), first received wins.
+  If the claimer holds the role the challenger loses an influence and the shown card is shuffled into
+  the deck and replaced by a draw (same slot); otherwise the claimer loses an influence and the action
+  or block fails. A failed challenge of the assassin still lets the target block; a bluffed block that
+  is caught lets the action through (an assassination then takes the target's last card). Assassination
+  coins are kept when blocked but refunded when the assassin is caught bluffing.
+- Losing influence: the player picks which card to turn face up (automatic with one card). Zero cards =
+  eliminated (coins return to the treasury, which is unlimited). Last living player wins; rematch supported.
+- Phases: `action` -> `window` (stages `challengeAction`, `block`, `challengeBlock`; actions `allow`,
+  `challenge`, `block`; closes when all eligible seats allowed, or via the `windowTimeout` action) ->
+  `lose` (choose a card) / `exchange` (choose cards to keep) -> next turn; `gameOver`.
+- Hidden information: own face-down cards only. Counts, revealed cards, coins and the public event log are
+  visible; exchange draws are visible only to the actor.
+
+### Insurrection implementation notes
+
+- Engine `@cgo/insurrection-engine`: `newGame`, `apply(state, seat, action)` (throws `RuleError`),
+  `legalActions`/`legalFromView`, `isLegal`, `viewFor`, `chooseBotAction(view, level, rng?, { budgetMs? })`,
+  `botDelayMs`/`ANIM_MS`, `WINDOW_MS` (8000). Bots (PlayerView only): normal weighs economy, bluff risk and
+  target threat and rarely challenges; hard tracks claims/reveals/exchanges (likelihood-ratio card beliefs),
+  mixes bluffs by how believable they are and challenges calibrated; easy is noisy. Self-play: hard beats
+  normal (~63% in 2v2 at 4p), normal beats easy (~62-68%).
+- Server: `InsurrectionRoom` / `InsurrectionLobby` (`INSURRECTION_ROOM` / `INSURRECTION_LOBBY`, migration
+  `v8`) in `apps/worker/src/insurrection/`, routes `/api/insurrection/`, stats key `insurrection`. One
+  multiplexed alarm; each open window gets one `window` timer keyed by `GameState.stageVersion` (not re-created per
+  commit), and bots answer one action per alarm (quickly after an `allow`). Window answers stay valid for the
+  stage they were made in (version between `stageVersion` and `version`); other actions need an exact version.
+  State messages carry `windowInMs` for the countdown. No round end: only `rematch` after game over.
+  Smoke test: `apps/worker/scripts/smoke-insurrection.mjs`.
+- Web: `apps/web/src/games/insurrection/` (debug hook `window.__ins`, CSS scoped `.ins`/`ins-`). Fixed-height
+  regions (opponent row, timeline, countdown bar, prompt, action area, own cards) so nothing shifts. Actions:
+  tap (targeted: then tap an opponent) or drag onto an opponent; bluffs are marked. Coin, reveal, replacement,
+  lose and exchange flights use translate + uniform scale only, with real elements hidden until they land.
 
 ## Web client (Vite + Preact, GitHub Pages)
 
