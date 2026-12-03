@@ -7,8 +7,8 @@
     "apps/*"
   ],
   "scripts": {
-    "test": "npm run test -w @pnp/engine",
-    "typecheck": "tsc -p packages/engine && tsc -p apps/worker && tsc -p apps/web",
+    "test": "npm run test -w @pnp/engine && npm run test -w @cgo/frame-0-engine",
+    "typecheck": "tsc -p packages/engine && tsc -p packages/frame-0-engine && tsc -p apps/worker && tsc -p apps/web",
     "dev:web": "npm run dev -w @pnp/web",
     "dev:worker": "npm run dev -w @pnp/worker"
   },
