@@ -711,12 +711,11 @@ export class InsurrectionRoom extends DurableObject<Env> {
 
   private async destroy() {
     const code = this.meta!.code;
-    const wasPublic = this.meta!.isPublic;
     this.meta = null;
     this.state = null;
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
-    if (wasPublic) {
+    {
       try { await this.env.INSURRECTION_LOBBY.get(this.env.INSURRECTION_LOBBY.idFromName("lobby")).remove(code); } catch { /* ignore */ }
     }
   }
@@ -807,7 +806,8 @@ export class InsurrectionRoom extends DurableObject<Env> {
 
   private reportLobby() {
     const m = this.meta;
-    if (!m || !m.isPublic) return;
+    // Private rooms report too (for the hub's player count); the lobby never quick-plays into them.
+    if (!m) return;
     const now = Date.now();
     const botSeats = m.seats.filter((s) => s.kind === "bot").length;
     const reserved = m.reservations.filter((r) => r.expires > now).length;
@@ -820,6 +820,7 @@ export class InsurrectionRoom extends DurableObject<Env> {
       openSeats: m.status === "finished" ? 0 : Math.max(0, botSeats - reserved),
       online: m.seats.filter((x) => x.kind === "human" && !!x.playerId && this.hasOpenSocket(x.playerId)).length,
       updatedAt: now,
+      isPublic: m.isPublic,
     };
     this.ctx.waitUntil(
       this.env.INSURRECTION_LOBBY.get(this.env.INSURRECTION_LOBBY.idFromName("lobby")).update(summary).catch((e) => console.error("lobby update failed", e)),
