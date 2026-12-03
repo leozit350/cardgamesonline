@@ -545,7 +545,7 @@ function OppChip({ c, seat }: { c: Ctx; seat: number }) {
       </div>
       <div class="pr-opp-tags">
         {isBot && (c.setSeatLevel && info?.botLevel
-          ? <LevelSelect value={info.botLevel} label={`${c.nameOf(seat, false)} difficulty`} onChange={(l) => c.setSeatLevel!(seat, l)} />
+          ? <LevelSelect value={info.botLevel} label={`${c.nameOf(seat, false)} difficulty`} onChange={(l) => c.setSeatLevel!(seat, l)} compact />
           : <span class="pr-badge">bot{info?.botLevel ? <span class="pr-lv"> · {LEVEL_LABEL[info.botLevel]}</span> : null}</span>)}
         {away && <span class="pr-badge wait">{info?.status === "disconnected" || info?.connected === false ? "offline" : "away"}</span>}
         {v.leaders.includes(seat) && v.phase !== "roundEnd" && <span class="pr-badge leader" title="Leading the game: predicts first, openly">lead</span>}
