@@ -1,3 +1,4 @@
+import { LevelSelect } from "../../../shared/SeatLevels";
 import {
   DRIFTER, ECHO, SUIT_NAMES, TITAN, TRUMP_ORDER, WISP, isSpecial, leadSuitOf, playableCards, trickWinnerIndex,
   type BotLevel, type GameEvent, type PlayerView, type SeatInfo, type TrickPlay,
@@ -422,7 +423,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         <Logo height={24} />
         <div class="pr-round" aria-live="polite" data-testid="round-info">Round {v.round + 1}<span class="pr-lg"> of {v.rounds}</span></div>
         {level && <label class="pr-botlevel" title={ctrl.setLevel ? "Bot difficulty (applies to the bot's next move)" : "Bot difficulty"}>
-          <span>{ctrl.setLevel ? "All bots" : "Bot"}</span>
+          <span>{ctrl.setSeatLevel ? "All bots" : "Bot"}</span>
           {ctrl.setLevel
             ? <select aria-label="Bot difficulty" value={level} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{level === "mixed" && <option value="mixed" disabled>Mixed</option>}{LEVELS.map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
             : <b aria-label="Bot difficulty">{LEVEL_LABEL[level]}</b>}
@@ -544,7 +545,7 @@ function OppChip({ c, seat }: { c: Ctx; seat: number }) {
       </div>
       <div class="pr-opp-tags">
         {isBot && (c.setSeatLevel && info?.botLevel
-          ? <select class="pr-seatlv" aria-label={`${c.nameOf(seat, false)} difficulty`} data-testid={`seatlv-${seat}`} value={info.botLevel} onChange={(e) => c.setSeatLevel!(seat, (e.target as HTMLSelectElement).value as BotLevel)}>{LEVELS.map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
+          ? <LevelSelect value={info.botLevel} label={`${c.nameOf(seat, false)} difficulty`} onChange={(l) => c.setSeatLevel!(seat, l)} />
           : <span class="pr-badge">bot{info?.botLevel ? <span class="pr-lv"> · {LEVEL_LABEL[info.botLevel]}</span> : null}</span>)}
         {away && <span class="pr-badge wait">{info?.status === "disconnected" || info?.connected === false ? "offline" : "away"}</span>}
         {v.leaders.includes(seat) && v.phase !== "roundEnd" && <span class="pr-badge leader" title="Leading the game: predicts first, openly">lead</span>}

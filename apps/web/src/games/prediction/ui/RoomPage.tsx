@@ -5,6 +5,7 @@ import { go } from "../../../shared/nav";
 import { getPlayerId } from "../../../shared/playerId";
 import { OnlineGame } from "../game/online";
 import { HOME, roomHash } from "../routes";
+import { LevelSelect } from "../../../shared/SeatLevels";
 import { Logo } from "./Art";
 import { Table } from "./Table";
 
@@ -59,7 +60,7 @@ export function RoomPage({ code }: { code: string }) {
               <span class={`pr-dot ${s.kind === "human" && !s.connected ? "off" : ""}`} />
               <span class="pr-seat-name">{s.name}{me === s.seat && " (you)"}</span>
               <span class="pr-badge">{s.kind === "bot" ? `bot${s.botLevel && !(host && !room.isPublic) ? ` · ${cap(s.botLevel)}` : ""}` : s.connected ? "human" : "away"}</span>
-              {s.kind === "bot" && s.botLevel && host && !room.isPublic && <select class="pr-seatlv" aria-label={`${s.name} difficulty`} data-testid={`seatlv-${s.seat}`} value={s.botLevel} onChange={(e) => g.seatLevel(s.seat, (e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{cap(l)}</option>)}</select>}
+              {s.kind === "bot" && s.botLevel && host && !room.isPublic && <LevelSelect value={s.botLevel} label={`${s.name} difficulty`} onChange={(l) => g.seatLevel(s.seat, l)} />}
               {s.kind === "human" && room.hostId && room.hostId === getPlayerId() && me === s.seat && <span class="pr-badge ok">host</span>}
               {s.kind === "bot" && me === null && <button class="btn small" onClick={() => g.sit(s.seat)}>Sit here</button>}
               {s.kind === "bot" && me !== null && me !== s.seat && <button class="btn small ghost" onClick={() => g.sit(s.seat)}>Move here</button>}

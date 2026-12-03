@@ -1,11 +1,11 @@
 import { DEFAULT_PLAYERS, MAX_PLAYERS, MIN_PLAYERS, SUPPORTED_PLAYER_COUNTS, type BotLevel, type PlayerCount } from "@cgo/prediction-engine";
 import { useEffect, useState } from "preact/hooks";
-import { lsGet, lsSet } from "../../../shared/storage";
+import { SoloLevels, loadSoloLevels, saveSoloLevels, seatLevelsQuery, type SeatLevel } from "../../../shared/SeatLevels";
 import { Seg } from "../../../shared/Seg";
 import { go } from "../../../shared/nav";
 import { getName, setName } from "../../../shared/playerId";
 import { createRoom, getLobbyStats, quickPlay, quickStartNew } from "../api";
-import { roomHash, soloHash } from "../routes";
+import { GAME_ID, roomHash, soloHash } from "../routes";
 import { Logo } from "./Art";
 import { HowTo } from "./HowTo";
 
@@ -32,13 +32,7 @@ export function Home() {
     return () => { dead = true; clearInterval(t); document.removeEventListener("visibilitychange", load); };
   }, []);
   const [soloPlayers, setSoloPlayers] = useState<PlayerCount>(DEFAULT_PLAYERS);
-  const [soloLevels, setSoloLevels] = useState<BotLevel[]>(() => {
-    try { const a = JSON.parse(lsGet("cgo.prediction.soloLevels") ?? "[]"); if (Array.isArray(a)) return Array.from({ length: MAX_PLAYERS - 1 }, (_, i) => (LEVELS.some((l) => l.v === a[i]) ? a[i] : "normal")); } catch { /* ignore */ }
-    return new Array<BotLevel>(MAX_PLAYERS - 1).fill("normal");
-  });
-  const botSeats = soloLevels.slice(0, soloPlayers - 1);
-  const allLevel: BotLevel | "mixed" = new Set(botSeats).size > 1 ? "mixed" : botSeats[0];
-  const saveLevels = (l: BotLevel[]) => { setSoloLevels(l); lsSet("cgo.prediction.soloLevels", JSON.stringify(l)); };
+  const [levels, setLevels] = useState<SeatLevel[]>(() => loadSoloLevels(GAME_ID));
   const [how, setHow] = useState(false);
 
   const commitName = () => { const n = name.trim() || "Guest"; setNameState(n); setName(n); };
@@ -98,13 +92,8 @@ export function Home() {
           <section class="card-panel">
             <h2>Play solo</h2>
             <div class="row"><span>Players</span><Seg<PlayerCount> label="Players" value={soloPlayers} onChange={setSoloPlayers} options={COUNTS} /></div>
-            <div class="row"><span>All bots{allLevel === "mixed" ? " (mixed)" : ""}</span><Seg<BotLevel> label="All bots" value={allLevel as BotLevel} onChange={(l) => saveLevels(soloLevels.map(() => l))} options={LEVELS} /></div>
-            {botSeats.map((l, i) => (
-              <div class="row" key={i}><span>Bot {i + 1}</span>
-                <select aria-label={`Bot ${i + 1} difficulty`} data-testid={`solo-lv-${i}`} value={l} onChange={(e) => saveLevels(soloLevels.map((x, j) => (j === i ? ((e.target as HTMLSelectElement).value as BotLevel) : x)))}>{LEVELS.map((o) => <option key={o.v} value={o.v}>{o.t}</option>)}</select>
-              </div>
-            ))}
-            <button class="btn" data-testid="solo-start" onClick={() => { commitName(); go(soloHash(allLevel === "mixed" ? "normal" : allLevel, soloPlayers, botSeats)); }}>Start solo game</button>
+            <SoloLevels levels={levels.slice(0, soloPlayers - 1)} onChange={(l) => { const all = [...levels]; l.forEach((x, i) => { all[i] = x; }); setLevels(all); saveSoloLevels(GAME_ID, all); }} />
+            <button class="btn" data-testid="solo-start" onClick={() => { commitName(); go(soloHash(seatLevelsQuery(levels.slice(0, soloPlayers - 1)), soloPlayers)); }}>Start solo game</button>
             <p class="hint">Runs right in your browser, no server needed.</p>
           </section>
         </div>
