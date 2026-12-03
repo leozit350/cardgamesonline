@@ -37,6 +37,7 @@
 .f0-well { display: block; position: relative; width: 100%; aspect-ratio: 7 / 4; }
 .f0-hid { visibility: hidden; }
 .f0-rk-c.f0-hid > .f0-tile, .f0-rk-c.f0-gap > .f0-tile { visibility: hidden; }
+.f0-rk-c.f0-hid { visibility: visible; } /* hide only the tile, so a gap placeholder still covers the card behind */
 /* the slot whose card is being replaced: a faint empty outline so the gap is visible, nothing moves */
 .f0-rk-c.f0-gap { background: #4b2d15; outline: 2px dashed rgba(255, 214, 102, .5); outline-offset: -3px; }
 .f0-rack.mini .f0-rk-c.f0-gap { outline-width: 1px; outline-offset: -2px; }
