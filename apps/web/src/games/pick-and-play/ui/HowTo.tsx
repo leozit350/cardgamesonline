@@ -20,7 +20,7 @@ export function HowTo({ onClose }: { onClose?: () => void }) {
       <ul>
         <li><b>Show</b> some neighbouring cards from your hand that form a set or a run and are stronger than the cards currently on the table. You capture the old cards (1 point each).</li>
         <li><b>Scout</b> by picking up a card from either end of the table cards and dropping it into your hand where you like (move it over Flip to turn it around; drop it anywhere but your hand to put it back). It then waits in your hand, outlined, until you press <b>End turn</b> or <b>Undo</b>. The owner of those cards gets a token (1 point).</li>
-        <li><b>Scout &amp; Show</b>, once per round: after placing the scouted card, select cards and press Show instead of ending your turn. Once it is used, you can only end your turn after scouting.</li>
+        <li><b>Pick &amp; Play</b>, once per round: after placing the scouted card, select cards and press Show instead of ending your turn. Once it is used, you can only end your turn after scouting.</li>
       </ul>
 
       <h3>Sets and runs</h3>
@@ -32,7 +32,7 @@ export function HowTo({ onClose }: { onClose?: () => void }) {
       <p>A round ends when someone shows their last card, or when everyone else scouts and the turn comes back to the owner of the table cards.</p>
       <p>Each player scores <b>captured cards + tokens - cards left in hand</b>. The player who ended the round does not lose points for cards in hand. Highest total after the last round wins.</p>
       <h3>2 players</h3>
-      <p>With two players the deck loses its 9/10 card (44 cards). You get 11 cards each and play <b>two rounds</b>; the other 22 cards are dealt for round 2. There is no Scout &amp; Show. Instead each player has <b>3 scout chips</b> per round: every Scout spends a chip (and the show's owner gets no token), and <b>after scouting it is still your turn</b>, so you scout again or Show. Dropping a scouted card into your hand scouts at once, with nothing to confirm. You can never pass. The round ends when someone empties their hand, or when you cannot Show and have no chips left. Every <b>unspent chip is worth 1 point</b>.</p>
+      <p>With two players the deck loses its 9/10 card (44 cards). You get 11 cards each and play <b>two rounds</b>; the other 22 cards are dealt for round 2. There is no Pick &amp; Play. Instead each player has <b>3 scout chips</b> per round: every Scout spends a chip (and the show's owner gets no token), and <b>after scouting it is still your turn</b>, so you scout again or Show. Dropping a scouted card into your hand scouts at once, with nothing to confirm. You can never pass. The round ends when someone empties their hand, or when you cannot Show and have no chips left. Every <b>unspent chip is worth 1 point</b>.</p>
       <p class="fine">Pick &amp; Play is an unofficial fan re-implementation of the rules of the card game SCOUT (by Kei Kajino, Oink Games). Not affiliated with or endorsed by them. All art is original.</p>
       {onClose && <button class="btn" onClick={onClose}>Got it</button>}
     </div>

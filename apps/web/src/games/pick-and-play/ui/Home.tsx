@@ -80,7 +80,7 @@ export function Home() {
           <h2>Private room</h2>
           <div class="row"><span>Players</span><Seg label="Number of players" value={np} onChange={setNp} options={PLAYER_OPTIONS} /></div>
           <div class="row"><span>Visibility</span><Seg label="Visibility" value={pub ? "public" : "private"} onChange={(x) => setPub(x === "public")} options={[{ v: "private", t: "Private" }, { v: "public", t: "Public" }]} /></div>
-          <div class="row"><span>Bot difficulty</span><Seg<BotLevel> label="Bot difficulty (private room)" value={roomLevel} onChange={setRoomLevel} options={[{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }]} /></div>
+          <div class="row"><span>Bot difficulty</span><Seg<BotLevel> label="Bot difficulty (private room)" value={roomLevel} onChange={setRoomLevel} options={[{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }, { v: "inhuman", t: "Inhuman" }]} /></div>
           <button class="btn" disabled={busy} onClick={() => run(() => createRoom(pub, np, roomLevel))}>Create room</button>
           <form class="join" onSubmit={(e) => { e.preventDefault(); const c = code.trim().toUpperCase(); if (c) go(roomHash(c)); }}>
             <input value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value.toUpperCase())} placeholder="Room code" maxLength={8} aria-label="Room code" />
@@ -91,7 +91,7 @@ export function Home() {
         <section class="card-panel">
           <h2>Play solo</h2>
           <div class="row"><span>Players</span><Seg label="Number of players (solo)" value={soloN} onChange={setSoloN} options={PLAYER_OPTIONS} /></div>
-          <div class="row"><span>Bot difficulty</span><Seg<BotLevel> label="Bot level" value={level} onChange={setLevel} options={[{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }]} /></div>
+          <div class="row"><span>Bot difficulty</span><Seg<BotLevel> label="Bot level" value={level} onChange={setLevel} options={[{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }, { v: "inhuman", t: "Inhuman" }]} /></div>
           <button class="btn" onClick={() => { commitName(); go(soloHash(soloN, level)); }}>Start solo game</button>
           <p class="hint">Runs right in your browser, no server needed.</p>
         </section>

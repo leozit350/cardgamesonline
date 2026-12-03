@@ -40,8 +40,8 @@ export interface PlayerState {
   handPublic: boolean[];
   captured: number; // cards taken by beating shows (1 pt each)
   scoutTokens: number; // tokens received when others scouted from your show (1 pt each)
-  scoutShowAvailable: boolean; // Scout & Show still usable this round (scoutShowUses > 0)
-  scoutShowUses: number; // remaining Scout & Show uses this round (1 for 3-5 players, 0 for 2)
+  scoutShowAvailable: boolean; // Pick & Play still usable this round (scoutShowUses > 0)
+  scoutShowUses: number; // remaining Pick & Play uses this round (1 for 3-5 players, 0 for 2)
   /** Remaining scout chips. Only meaningful when the variant limits scouting (2 players); 0 otherwise. */
   scoutChips: number;
   flipDecided: boolean; // during "flip" phase
@@ -68,6 +68,8 @@ export interface GameState {
   roundEnder: number | null;
   /** Monotonic counter, incremented on every successful action. */
   version: number;
+  /** Ids of cards captured this round (they were shown in public, then left the game). Absent in games saved before this field existed. */
+  capturedIds?: number[];
 }
 
 // ---------------------------------------------------------------- actions
@@ -82,7 +84,7 @@ export type Action =
       insertAt: number; // 0..hand.length (index in the hand after insertion)
     }
   | {
-      type: "scoutShow"; // uses the Scout & Show option: scout, then show immediately
+      type: "scoutShow"; // uses the Pick & Play option: scout, then show immediately
       fromEnd: "left" | "right";
       flip: boolean;
       insertAt: number;
@@ -170,4 +172,6 @@ export interface PlayerView {
   seats: SeatView[];
   roundEnder: number | null;
   version: number;
+  /** Ids of cards captured this round (public: they were face up in a show). Absent for games saved before this field. */
+  capturedIds?: number[];
 }

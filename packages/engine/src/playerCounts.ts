@@ -17,7 +17,7 @@ export interface PlayerCountRules {
    * If set, round r uses the r-th block of (handSize * numPlayers) cards of ONE shuffle of the
    * deck made at game start (so later rounds deal the cards set aside earlier). */
   handSize?: number;
-  /** Scout & Show uses per player per round. Default 1. */
+  /** Pick & Play uses per player per round. Default 1. */
   scoutShowUses?: number;
   /** If set, every Scout costs one of this many chips per round, the show owner gets no token,
    * a player keeps taking turns until they Show, the round ends when a player cannot Show and has
@@ -26,7 +26,7 @@ export interface PlayerCountRules {
 }
 
 export const PLAYER_COUNT_RULES: Record<PlayerCount, PlayerCountRules> = {
-  // 44 cards (no 9/10), 11 each, 2 rounds with the other 22 cards; no Scout & Show; 3 scout chips.
+  // 44 cards (no 9/10), 11 each, 2 rounds with the other 22 cards; no Pick & Play; 3 scout chips.
   2: { keepCard: (c) => !(c.a === 9 && c.b === 10), rounds: 2, handSize: 11, scoutShowUses: 0, scoutChips: 3 },
   3: { keepCard: (c) => c.b !== 10, rounds: 3 }, // 36 cards, 12 each
   4: { keepCard: (c) => !(c.a === 9 && c.b === 10), rounds: 4 }, // 44 cards, 11 each

@@ -2,6 +2,8 @@ import type { BotLevel, PlayerCount } from "@pnp/engine";
 import type { Action, ClientMsg, PlayerView, RoomInfo, SeatInfo, ServerMsg } from "@pnp/engine";
 import { Connection } from "../../../shared/net";
 import { getName, getPlayerId } from "../../../shared/playerId";
+import { CLIENT_BOT_BUDGET_MS } from "@pnp/engine";
+import { makeBotRunner } from "./botRunner";
 import { Emitter, type ChatLine, type GameController, type Update } from "./controller";
 
 export class OnlineGame extends Emitter implements GameController {
@@ -23,10 +25,12 @@ export class OnlineGame extends Emitter implements GameController {
   /** A flipHand that bounced off a stale version (bots decide during the flip phase): resent once. */
   private lastFlip: Action | null = null;
   private retryFlip = false;
+  private runner = makeBotRunner();
+  private botSeq = 0;
 
   constructor(public code: string) {
     super();
-    this.conn = new Connection<ServerMsg, ClientMsg>(`/api/rooms/${encodeURIComponent(code)}/ws`, () => ({ t: "hello", playerId: getPlayerId(), name: getName() }), (m) => this.onMsg(m), (s) => {
+    this.conn = new Connection<ServerMsg, ClientMsg>(`/api/rooms/${encodeURIComponent(code)}/ws`, () => ({ t: "hello", playerId: getPlayerId(), name: getName(), canBot: true }), (m) => this.onMsg(m), (s) => {
       this.connected = s === "open";
       this.emit();
     });
@@ -68,10 +72,28 @@ export class OnlineGame extends Emitter implements GameController {
         this.unread++;
         if (this.chat.length > 200) this.chat.shift();
         break;
+      case "botTurn":
+        this.runBotTurn(m);
+        return; // never touches the player's own view
       case "pong":
         return;
     }
     this.emit();
+  }
+
+  /** The server delegated a hard/inhuman bot move to this browser: compute it, wait for the server's delay, answer. */
+  private runBotTurn(m: Extract<ServerMsg, { t: "botTurn" }>) {
+    const id = ++this.botSeq;
+    const due = Date.now() + m.delayMs;
+    const level = m.level;
+    if (level !== "hard" && level !== "inhuman") return;
+    this.runner.choose(m.view, level, CLIENT_BOT_BUDGET_MS[level]).then((action) => {
+      if (id !== this.botSeq || this.disposed) return;
+      setTimeout(() => {
+        if (id !== this.botSeq || this.disposed || (this.view && this.view.version > m.view.version)) return;
+        this.conn.send({ t: "botAction", seat: m.seat, action, version: m.view.version });
+      }, Math.max(0, due - Date.now()));
+    }, () => { /* the server falls back to a cheap bot */ });
   }
 
   sit(seat: number) { this.conn.send({ t: "sit", seat }); }
@@ -94,5 +116,6 @@ export class OnlineGame extends Emitter implements GameController {
   rematch() { this.conn.send({ t: "rematch" }); }
   sendChat(text: string) { if (text.trim()) this.conn.send({ t: "chat", text: text.trim().slice(0, 300) }); }
   markRead() { if (this.unread) { this.unread = 0; this.emit(); } }
-  dispose() { this.conn.close(); }
+  private disposed = false;
+  dispose() { this.disposed = true; this.runner.dispose(); this.conn.close(); }
 }

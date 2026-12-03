@@ -103,7 +103,7 @@ old hand reversed with each card flipped). Play begins once all have decided.
    keeps its owner even if it becomes empty. You cannot scout if there's no active show or
    it is your own show. (When it's your turn there is never an active show of
    your own, because that ends the round.)
-3. **Scout & Show** — once per round per player: Scout as above, then
+3. **Pick & Play** — once per round per player: Scout as above, then
    immediately Show (the show indices refer to the hand after the insertion). The
    show must beat what's left of the active show (if it became empty, any valid show beats it).
    If you cannot complete the show the whole action is illegal.
@@ -127,7 +127,7 @@ Configured entirely by optional fields in `PLAYER_COUNT_RULES[2]` (`handSize`, `
 - Deck: 44 cards (the 9/10 card removed). The game has **2 rounds**. Round 1 deals 11 cards each; the
   other 22 cards are set aside and dealt (11 each) in round 2. The engine reproduces the round-2 deal
   from the game seed, so no hidden deck is stored in the state. Start seat alternates (seat 0, then 1).
-- **Scout & Show is not used** (`scoutShowUses = 0`; `scoutShowAvailable` is always false).
+- **Pick & Play is not used** (`scoutShowUses = 0`; `scoutShowAvailable` is always false).
 - Each player gets **3 scout chips** per round. Every Scout spends one chip; the show owner
   does **not** receive a token. After a Scout the same player moves again, and keeps moving until they
   Show (they may not pass). The first move of a round must be a Show.
@@ -169,7 +169,7 @@ Bot design guidance:
 - On a turn, score every legal show (cards captured, how good the remaining hand is,
   whether it empties the hand = big bonus, risk of leaving a weak show) and every scout
   (best insertion/flip for the taken card, i.e. hand-quality improvement, minus the
-  point given away). Scout & Show is considered when the scouted card enables a strong show.
+  point given away). Pick & Play is considered when the scouted card enables a strong show.
 - Consider round-end: if every other player likely can't beat your show, holding is fine;
   near the end, shed cards to reduce the hand penalty.
 - `easy`: picks among the top few options with randomness, sometimes suboptimal.
@@ -460,7 +460,7 @@ special 2-player setup, so none is implemented; the setup lives in `playerCounts
 - **Solo mode** runs the engine + bots entirely in the browser (no server).
 - **Table:** your hand at the bottom, large; opponents around the table, each showing a
   fan of card **backs** with exactly their hand size. Active show in the centre with
-  owner highlighted. Score chips per player (captured, tokens, Scout & Show available).
+  owner highlighted. Score chips per player (captured, tokens, Pick & Play available).
 - **Where cards come from (core feature):** animate every event from the exact
   slots involved: a show lifts the specific back positions `start..end` out of that
   opponent's fan and flies them to the centre; a scout flies the card from the left/right
@@ -472,7 +472,7 @@ special 2-player setup, so none is implemented; the setup lives in `playerCounts
 - Your turn: select contiguous cards (click first and last, or drag) → valid
   combinations highlight and the Show button shows whether it beats the active show.
   Scout: click an end card of the active show, toggle flip, then click a gap in your
-  hand to insert. Scout & Show: toggle mode, do the scout, then the show.
+  hand to insert. Pick & Play: toggle mode, do the scout, then the show.
   Disable illegal choices; use `isLegal` from the engine.
 - Original visual identity: card faces with the top value large and the bottom value
   small and upright at the bottom edge; each value 1–10 gets its own colour and simple
