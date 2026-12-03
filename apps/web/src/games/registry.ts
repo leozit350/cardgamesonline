@@ -4,6 +4,8 @@ import { MAX_PLAYERS as BZ_MAX, MIN_PLAYERS as BZ_MIN } from "@cgo/bazaar-run-en
 import { Thumb as BazaarRunThumb } from "./bazaar-run/Thumb";
 import { MAX_PLAYERS as F0_MAX, MIN_PLAYERS as F0_MIN } from "@cgo/frame-0-engine";
 import { Thumb as Frame0Thumb } from "./frame-0/Thumb";
+import { MAX_PLAYERS as TG_MAX, MIN_PLAYERS as TG_MIN } from "@cgo/the-group-engine";
+import { Thumb as TheGroupThumb } from "./the-group/Thumb";
 import { Thumb as PickAndPlayThumb } from "./pick-and-play/Thumb";
 
 /** All games shown in the hub, in display order. A new game = its folder under games/ + one entry here. */
@@ -40,6 +42,17 @@ export const GAMES: GameEntry[] = [
     Thumb: BazaarRunThumb,
     statsKey: "bazaar-run",
     load: () => import("./bazaar-run"),
+  },
+  {
+    id: "the-group",
+    name: "The Group",
+    tagline: "Win tricks together: every player has tasks, and the team succeeds only if all of them are done.",
+    credit: "An unofficial fan recreation of the card game The Crew: Mission Deep Sea (Thomas Sing, KOSMOS). Not affiliated.",
+    players: `${TG_MIN}–${TG_MAX} players`,
+    route: "#/the-group",
+    Thumb: TheGroupThumb,
+    statsKey: "the-group",
+    load: () => import("./the-group"),
   },
 ];
 

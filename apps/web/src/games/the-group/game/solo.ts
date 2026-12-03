@@ -1,0 +1,124 @@
+import {
+  apply as applyAction, botDelayMs, chooseBotAction, newGame, nextMission as startNext, viewFor,
+  type Action, type BotLevelName, type GameEvent, type GameState, type Mode, type PlayerCount, type PlayerView, type SeatInfo,
+} from "@cgo/the-group-engine";
+import { getName } from "../../../shared/playerId";
+import { Emitter, type GameController, type Update } from "./controller";
+import { saveProgress } from "./progress";
+
+const BOT_NAMES = ["Amara", "Bruno", "Cleo", "Dara", "Emil", "Farah", "Goran", "Hana", "Iris", "Jonas"];
+export const NEXT_MS = 12000;
+
+export interface SoloOpts { n: PlayerCount; level: BotLevelName; mode: Mode; mission: number; target: number }
+
+export class SoloGame extends Emitter implements GameController {
+  readonly kind = "solo" as const;
+  view: PlayerView | null = null;
+  readonly queue: Update[] = [];
+  seats: SeatInfo[] = [];
+  lastError: string | null = null;
+  connected = true;
+  nextAt: number | null = null;
+  state!: GameState;
+  private timers = new Set<ReturnType<typeof setTimeout>>();
+  private disposed = false;
+  private lastEvents: GameEvent[] = [];
+  private lastActorBot = false;
+  private botTimer: ReturnType<typeof setTimeout> | null = null;
+  private endTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(public opts: SoloOpts, public level: BotLevelName = opts.level) {
+    super();
+    const pool = BOT_NAMES.slice().sort(() => Math.random() - 0.5);
+    this.seats = Array.from({ length: opts.n }, (_, i) => (i === 0
+      ? { seat: 0, kind: "human" as const, name: getName(), connected: true }
+      : { seat: i, kind: "bot" as const, name: pool[i - 1], connected: true, botLevel: level }));
+    const r = newGame({ numPlayers: opts.n, seed: (Math.random() * 2 ** 32) >>> 0, mode: opts.mode, mission: opts.mission, targetDifficulty: opts.target });
+    this.state = r.state;
+    this.publish(r.events);
+  }
+
+  private publish(events: GameEvent[]) {
+    const view = viewFor(this.state, 0);
+    this.lastEvents = events;
+    this.view = view;
+    this.queue.push({ view, events });
+    this.nextAt = null;
+    for (const e of events) {
+      if (e.type === "missionEnd" && e.success && this.opts.mode === "campaign") saveProgress(this.opts.n, Math.min(30, e.mission + 1));
+    }
+    this.emit();
+    this.schedule();
+  }
+
+  get botLevel() { return this.level; }
+  setLevel = (l: BotLevelName) => {
+    this.level = l;
+    this.seats = this.seats.map((s) => (s.kind === "bot" ? { ...s, botLevel: l } : s));
+    this.emit();
+  };
+
+  private after(ms: number, fn: () => void) {
+    const t = setTimeout(() => { this.timers.delete(t); if (!this.disposed) fn(); }, ms);
+    this.timers.add(t);
+    return t;
+  }
+
+  /** The next bot that has something to do, or -1. */
+  private nextBot(): number {
+    const s = this.state;
+    if (s.phase === "draft" || s.phase === "play" || (s.phase === "signal" && s.signal?.step === "vote")) return s.turn > 0 ? s.turn : -1;
+    if (s.phase === "signal" && s.signal?.step === "pass") {
+      for (let i = 1; i < s.config.numPlayers; i++) if (s.signal.picks[i] === null) return i;
+    }
+    return -1;
+  }
+
+  private schedule() {
+    const s = this.state;
+    if (this.botTimer) { clearTimeout(this.botTimer); this.timers.delete(this.botTimer); this.botTimer = null; }
+    if (this.endTimer) { clearTimeout(this.endTimer); this.timers.delete(this.endTimer); this.endTimer = null; }
+    if (s.phase === "missionEnd") {
+      this.nextAt = Date.now() + NEXT_MS;
+      this.endTimer = this.after(NEXT_MS, () => this.nextMission());
+      this.emit();
+      return;
+    }
+    const seat = this.nextBot();
+    if (seat < 0) return;
+    const delay = s.phase === "signal" && s.signal?.step === "pass" ? 350 : botDelayMs(this.lastEvents, this.lastActorBot);
+    this.botTimer = this.after(delay, () => this.botAct(seat));
+  }
+
+  private botAct(seat: number) {
+    if (this.nextBot() !== seat) return;
+    try { this.apply(seat, chooseBotAction(viewFor(this.state, seat), this.level)); }
+    catch (e) { console.error("bot failed", e); }
+  }
+
+  private apply(seat: number, action: Action) {
+    this.lastActorBot = seat !== 0;
+    const r = applyAction(this.state, seat, action);
+    this.state = r.state;
+    this.publish(r.events);
+  }
+
+  send(action: Action): boolean {
+    try { this.apply(0, action); this.lastError = null; return true; }
+    catch (e) {
+      this.lastError = e instanceof Error ? e.message : "Illegal move";
+      this.emit();
+      return false;
+    }
+  }
+
+  nextMission() {
+    if (this.state.phase !== "missionEnd") return;
+    const r = startNext(this.state);
+    this.state = r.state;
+    this.lastActorBot = false;
+    this.publish(r.events);
+  }
+
+  dispose() { this.disposed = true; this.timers.forEach(clearTimeout); this.timers.clear(); }
+}

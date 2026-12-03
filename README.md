@@ -64,6 +64,25 @@ an absent player), bot difficulty choice in private rooms and solo mode.
 > (designed by Sébastien Pauchon). It is not affiliated with or endorsed by its publisher. All
 > art, names and visual design are original.
 
+### The Group (3-5 players, cooperative)
+
+A cooperative trick-taking game for an expedition team. Everyone takes task cards ("win the pink 9",
+"win exactly two tricks", ...) and the team wins the mission only if every task ends up done. Colours
+(pink, blue, green, yellow) have distinct symbols, four summit cards beat every colour, and the
+holder of summit 4 leads with a flag. Optionally pass a card with the distress signal, and once per
+mission communicate whether a card is your highest, lowest or only one of its colour. Campaign of 30
+missions (with solo progress saved per player count) or free play with a chosen difficulty.
+
+You play by dragging: a task to yourself, a card onto the trick area, onto your communication slot
+or onto your left-hand neighbour when passing, with tap-and-confirm as an alternative. Dealing,
+every card played, the trick sweeping to its winner, task cards flying to their owners and
+communication cards are animated from the exact positions involved. Online rooms, quick play with
+bots, bot difficulty in private rooms and solo mode.
+
+> The Group is an unofficial fan recreation of the rules of the card game **The Crew: Mission Deep
+> Sea** (Thomas Sing, KOSMOS). It is not affiliated with or endorsed by its publisher. All art,
+> names and visual design are original.
+
 ## Layout
 
 | Path | What |
