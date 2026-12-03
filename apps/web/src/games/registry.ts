@@ -4,6 +4,8 @@ import { MAX_PLAYERS as BZ_MAX, MIN_PLAYERS as BZ_MIN } from "@cgo/bazaar-run-en
 import { Thumb as BazaarRunThumb } from "./bazaar-run/Thumb";
 import { MAX_PLAYERS as F0_MAX, MIN_PLAYERS as F0_MIN } from "@cgo/frame-0-engine";
 import { Thumb as Frame0Thumb } from "./frame-0/Thumb";
+import { MAX_PLAYERS as PR_MAX, MIN_PLAYERS as PR_MIN } from "@cgo/prediction-engine";
+import { Thumb as PredictionThumb } from "./prediction/Thumb";
 import { Thumb as PickAndPlayThumb } from "./pick-and-play/Thumb";
 
 /** All games shown in the hub, in display order. A new game = its folder under games/ + one entry here. */
@@ -40,6 +42,17 @@ export const GAMES: GameEntry[] = [
     Thumb: BazaarRunThumb,
     statsKey: "bazaar-run",
     load: () => import("./bazaar-run"),
+  },
+  {
+    id: "prediction",
+    name: "Prediction",
+    tagline: "Bet on your own tricks by setting cards aside face down, then play to make your prediction come true.",
+    credit: "An unofficial fan recreation of the card game Prophecy (IELLO). Not affiliated.",
+    players: `${PR_MIN}–${PR_MAX} players`,
+    route: "#/prediction",
+    Thumb: PredictionThumb,
+    statsKey: "prediction",
+    load: () => import("./prediction"),
   },
 ];
 

@@ -245,6 +245,93 @@ Bot design guidance:
   with `turnsThisRound === 0` by `ANIM_MS.deal` after a human joins.
 - `apps/worker/scripts/smoke-bazaar.mjs` is the smoke test (`BASE` env var).
 
+## Prediction rules (authoritative for `packages/prediction-engine`)
+
+Prediction is an unofficial recreation of the rules of the trick-taking card game Prophecy
+(IELLO, 2022; the designer is not named on the sources used, so no designer credit is given).
+Rules were taken from a published rulebook transcription plus a review; places where the sources
+were silent or ambiguous are marked **Assumption**. Card names and art are original: the four
+suits are Pebble, Leaf, Wave and Flame; the four special cards are Wisp, Echo, Titan and Drifter.
+"Prophecy" appears only in credit lines.
+
+**Deck.** 60 cards: four suits numbered 1-14 (56 cards) plus four special cards. A suit is worth
+a number when set aside as a prediction: Pebble 0, Leaf 1, Wave 2, Flame 3. Card ids 0..55 are
+`suit*14 + rank-1`, 56 Wisp, 57 Echo, 58 Titan, 59 Drifter.
+
+**Players and deal** (`playerCounts.ts`): 2-6 players. Cards dealt each / cards set aside as the
+prediction / bonus: 2: 17/4/6, 3: 17/3/5, 4: 15/3/5, 5: 12/2/4, 6: 10/2/3. Undealt cards (2, 3
+players) are out of the game for the round. A round therefore has `deal - betCards` tricks.
+The 2-player count follows the same table (the sources give no special 2-player rules, and say
+only that the game is better with more; it is included but is the weakest count).
+
+**Rounds.** A game is 8 rounds. The trump suit follows the trump wheel: Pebble, Leaf, Wave,
+Flame, Flame, Wave, Leaf, Pebble. The dealer rotates clockwise (random first dealer); the player
+left of the dealer leads the first trick of every round. (The 5-round short variant is not
+implemented.)
+
+**Predicting.** Everyone sets aside exactly `betCards` **suited** cards (never specials) face down;
+the prediction is the sum of their suit values and the cards stay out of play. A prediction cannot
+be changed. Visibility: rounds 1 and 8 are fully concealed. In rounds 2-7 the player(s) with the
+highest total score (all tied leaders) predict first and their prediction value (not the cards) is
+then shown to everyone; the others predict afterwards and stay hidden until the round's scoring.
+Nobody ever sees another player's hand or set-aside cards before scoring. **Assumption:** the
+sources say leaders "reveal first" and the others "may wait"; the engine makes the leaders bet
+first (seat order from the dealer's left), reveals all leaders' values together once the last
+leader has bet, then everyone else bets in seat order. Betting order has no hidden-information
+effect because only the leaders' values are ever shown.
+
+**Tricks.** The leader plays any card (not the Echo); each other player in clockwise order plays
+one card. You must follow the lead suit (play a card of that suit) if you can, but a special card
+may be played instead at any time; with no card of the lead suit you may play anything. The
+highest trump wins; with no trump, the highest card of the lead suit wins; the winner leads the
+next trick. A player who cannot follow (played a different suited card) is recorded as void in the
+lead suit (public information, used by bots).
+
+**Special cards.**
+- **Titan** (15): the highest trump. If it leads, the lead suit is the trump suit.
+- **Drifter** (15): the highest non-trump card, but any trump beats it. When led, the leader names
+  the lead suit, which cannot be trump. As a follower it is just a 15 of the lead suit.
+- **Wisp** (0): the lowest card of the lead suit (it loses to every other card of that suit, but
+  beats cards of other, non-trump suits). When led, the leader names any lead suit, trump included.
+- **Echo** (+0.5): counts as the card played immediately before it (same suit class, trump or lead
+  suit) at half a rank higher, so it beats that card, including a special (Echo after Titan = trump
+  15.5, after Drifter = 15.5 non-trump, after Wisp = lead suit 0.5). Behind a card that cannot win
+  (an off-suit, non-trump card) it cannot win either. It can never lead. If a player must lead
+  and holds only the Echo (only possible on the last trick), the Echo is forfeited, the lead
+  passes to the left, the others play the trick, and that player scores **0 for the round**
+  (**Assumption:** the source text for this penalty is ambiguous; "score 0 for the round" is the
+  closest reading).
+
+**Scoring.** Each trick won is 1 point. If tricks won equal the prediction exactly, add the bonus
+for the player count. Scores accumulate over the 8 rounds. Highest total wins; ties are broken by
+the most exactly-correct predictions, otherwise the victory is shared.
+
+### Prediction implementation notes
+
+- Engine `@cgo/prediction-engine`: `newGame`, `apply(state, seat, action)` (throws `RuleError`),
+  `nextRound`, `legalActions`, `isLegal`, `viewFor`, `chooseBotAction(view, level, rng?, { budgetMs? })`,
+  `botDelayMs`/`ANIM_MS`. Actions: `{type:"bet", cards:number[]}` and `{type:"play", card, suit?}`
+  (`suit` only when leading a Wisp or Drifter). `PlayerView` hides every other hand and set-aside
+  cards, and bets that are not public; `turn` is always one seat (betting is sequential, with the
+  leaders first and their values revealed together).
+- Bots: normal estimates each card's chance to win from the unseen cards and shown voids, sets
+  aside the combination whose suit value best matches the estimate, and plays to hit the
+  prediction (win cheaply when it needs tricks, duck and dump winners when it has enough, spoil
+  an opponent with a shown prediction that is on target). Hard shortlists normal's moves and
+  decides by determinized rollouts with a time AND simulated-move cap (the server passes
+  `budgetMs: 5`). Easy is normal with noise and random slips.
+- Server: `PredictionRoom` / `PredictionLobby` (bindings `PREDICTION_ROOM` / `PREDICTION_LOBBY`,
+  migration `v6`) in `apps/worker/src/prediction/`, copied from the Bazaar Run server (multi-seat:
+  2-6 players, `config { numPlayers }` in the lobby). Routes under `/api/prediction/`, stats key
+  `prediction`. A round end waits 14 s for `nextRound` votes. `holdForDeal()` delays the first bot
+  action of a round (still in the betting phase with no action yet) while a newly arrived human
+  watches the deal. Smoke test: `apps/worker/scripts/smoke-prediction.mjs`.
+- Web: `apps/web/src/games/prediction/` (debug hook `window.__pr`, CSS scoped `.pr`/`pr-`).
+  Betting: drag suited cards to the prediction area (or tap them), then "Set aside". Playing:
+  drag a card to the middle, or tap to select and tap again / press Play; Wisp and Drifter leads
+  show suit buttons. Opponents are in one top row. Every deal, bet, play and trick sweep is a
+  flight (translate + uniform scale only), with the real element hidden until it lands.
+
 ## Web client (Vite + Preact, GitHub Pages)
 
 - `VITE_SERVER_URL` env var for the worker base URL (default `http://localhost:8787`).

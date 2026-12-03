@@ -64,6 +64,23 @@ an absent player), bot difficulty choice in private rooms and solo mode.
 > (designed by Sébastien Pauchon). It is not affiliated with or endorsed by its publisher. All
 > art, names and visual design are original.
 
+### Prediction (2–6 players)
+
+Predict your own tricks. Before each round you secretly set suited cards aside, face down: their
+suit values add up to how many tricks you promise to win. Then play the round as a trick-taking
+game (follow suit, trump changes every round, four special cards bend the rules) and score a point
+per trick plus a bonus if you hit your prediction exactly. Eight rounds; in the middle rounds the
+players in the lead have to show their prediction before the others choose theirs.
+
+You drag cards to your prediction area and into the middle, with tap-to-select as an alternative.
+Every deal, prediction, card and trick is animated from the exact positions involved. Online rooms
+(public or private), quick play with bots (a bot takes over for an absent player), bot difficulty
+choice in private rooms and solo mode.
+
+> Prediction is an unofficial fan recreation of the rules of the card game **Prophecy** (IELLO).
+> It is not affiliated with or endorsed by its publisher. All art, names and visual design are
+> original.
+
 ## Layout
 
 | Path | What |
