@@ -1,0 +1,438 @@
+// The Group bots. They see only a PlayerView (never full state): own hand, public tricks, tasks,
+// communications and (own) signal exchange.
+//
+// Play policy ("normal"): every legal card is scored by the expected effect on all tasks of the
+// table. The trick winner is predicted from beliefs about the unseen cards (voids inferred from
+// not following suit, communicated facts, cards known to sit in a hand); each possible winner is
+// scored by re-running the task evaluator on the hypothetical finished trick, plus a per-kind
+// "desire" for who should win. Easy adds noise and slips; hard samples hidden hands consistent
+// with the public information and rolls the normal policy out to the end of the mission, choosing
+// the card with the best success rate. Rollouts are capped by a simulated-move budget (and by
+// wall-clock time where a clock exists), because Workers do not advance the clock during CPU work.
+
+import type { Action, Card, Fact, Play, PlayerView, TaskInstance, TaskSpec, TrickRecord } from "./types";
+import { DECK_SIZE, SUITS } from "./playerCounts";
+import { beats, cardById, legalPlays, suitIndex, trickWinner, trueFacts } from "./rules";
+import { desireIfWins, difficultyOf, handFit, isCaptainBarred, resolveTasks, targetCards, taskById, type EvalCtx } from "./tasks";
+import type { PlayerCount } from "./playerCounts";
+
+declare const performance: { now(): number } | undefined;
+
+export type BotLevel = "easy" | "normal" | "hard";
+
+export interface BotOptions {
+  /** Time budget for hard-bot rollouts (ms). Also converted to a simulated-move cap. */
+  budgetMs?: number;
+}
+
+/** Simulated card plays per millisecond of budget (calibrated; the cap is what bounds work on Workers). */
+const MOVES_PER_MS = 30;
+const DEFAULT_MOVES = 3000;
+const NS = SUITS.length + 1; // suit indices 0..3 + trump
+
+// ---- public knowledge ----------------------------------------------------------------------
+
+interface Ctx {
+  n: number;
+  captain: number;
+  total: number;
+  tricks: TrickRecord[];
+  cur: Play[];
+  leader: number;
+  tasks: TaskInstance[];
+  diffs: number[];
+  handCounts: number[];
+  loc: Int8Array; // seat known to hold the card, -1 unknown
+  played: Uint8Array;
+  lo: number[][]; // [seat][suitIndex] lowest value the seat can still hold
+  hi: number[][]; // highest value (0 = void)
+  commUsed: boolean[];
+  noComm: boolean;
+}
+
+function suitMax(si: number): number {
+  return si === SUITS.length ? 4 : 9;
+}
+
+function noteVoid(ctx: Ctx, plays: readonly Play[]): void {
+  if (plays.length === 0) return;
+  const led = plays[0].card.suit;
+  const li = suitIndex(led);
+  for (let i = 1; i < plays.length; i++) if (plays[i].card.suit !== led) ctx.hi[plays[i].seat][li] = 0;
+}
+
+function buildCtx(v: PlayerView): Ctx {
+  const n = v.numPlayers;
+  const ctx: Ctx = {
+    n,
+    captain: v.captain,
+    total: v.totalTricks,
+    tricks: v.tricks.slice(),
+    cur: v.trick.slice(),
+    leader: v.leader,
+    tasks: v.tasks.map((t) => ({ ...t })),
+    diffs: v.tasks.map((t) => difficultyOf(taskById(t.id), n as PlayerCount)),
+    handCounts: v.seats.map((s) => s.handCount),
+    loc: new Int8Array(DECK_SIZE).fill(-1),
+    played: new Uint8Array(DECK_SIZE),
+    lo: Array.from({ length: n }, () => Array.from({ length: NS }, () => 1)),
+    hi: Array.from({ length: n }, () => Array.from({ length: NS }, (_, si) => suitMax(si))),
+    commUsed: v.seats.map((s) => s.commUsed),
+    noComm: v.modifiers.some((m) => m.type === "noComm"),
+  };
+  for (const t of v.tricks) {
+    for (const p of t.plays) ctx.played[p.card.id] = 1;
+    noteVoid(ctx, t.plays);
+  }
+  for (const p of v.trick) ctx.played[p.card.id] = 1;
+  noteVoid(ctx, v.trick);
+  for (const c of v.comms) {
+    const si = suitIndex(c.card.suit);
+    if (!c.played) ctx.loc[c.card.id] = c.seat;
+    if (c.fact === "highest") ctx.hi[c.seat][si] = Math.min(ctx.hi[c.seat][si], c.card.value - 1);
+    else if (c.fact === "lowest") ctx.lo[c.seat][si] = Math.max(ctx.lo[c.seat][si], c.card.value + 1);
+    else ctx.hi[c.seat][si] = 0;
+  }
+  if (v.signal && v.signal.sent && v.signal.sentTo !== null && !ctx.played[v.signal.sent.id]) ctx.loc[v.signal.sent.id] = v.signal.sentTo;
+  return ctx;
+}
+
+function cloneCtx(c: Ctx): Ctx {
+  return {
+    ...c,
+    tricks: c.tricks.slice(),
+    cur: c.cur.slice(),
+    tasks: c.tasks.map((t) => ({ ...t })),
+    handCounts: c.handCounts.slice(),
+    loc: c.loc.slice(),
+    played: c.played.slice(),
+    lo: c.lo.map((r) => r.slice()),
+    hi: c.hi.map((r) => r.slice()),
+    commUsed: c.commUsed.slice(),
+  };
+}
+
+function evalCtxOf(ctx: Ctx, tricks: readonly TrickRecord[]): EvalCtx {
+  return { n: ctx.n, captain: ctx.captain, total: ctx.total, tricks };
+}
+
+interface Beliefs {
+  unseen: Card[];
+  P: number[][]; // [k][seat] probability that unseen[k] sits in that seat's hand
+}
+
+function beliefs(ctx: Ctx, me: number, hand: readonly Card[]): Beliefs {
+  const mine = new Set<number>();
+  for (const c of hand) mine.add(c.id);
+  const unseen: Card[] = [];
+  const kc = new Array<number>(ctx.n).fill(0);
+  for (let id = 0; id < DECK_SIZE; id++) {
+    if (ctx.played[id] || mine.has(id)) continue;
+    unseen.push(cardById(id));
+    if (ctx.loc[id] >= 0) kc[ctx.loc[id]]++;
+  }
+  const free = ctx.handCounts.map((h, j) => Math.max(0.01, h - kc[j]));
+  const P: number[][] = [];
+  for (const x of unseen) {
+    const row = new Array<number>(ctx.n).fill(0);
+    if (ctx.loc[x.id] >= 0) row[ctx.loc[x.id]] = 1;
+    else {
+      const si = suitIndex(x.suit);
+      let sum = 0;
+      for (let j = 0; j < ctx.n; j++) {
+        if (j === me || ctx.lo[j][si] > x.value || ctx.hi[j][si] < x.value) continue;
+        row[j] = free[j];
+        sum += free[j];
+      }
+      if (sum === 0) for (let j = 0; j < ctx.n; j++) if (j !== me) { row[j] = free[j]; sum += free[j]; }
+      for (let j = 0; j < ctx.n; j++) row[j] /= sum || 1;
+    }
+    P.push(row);
+  }
+  return { unseen, P };
+}
+
+// ---- trick prediction and scoring ----------------------------------------------------------
+
+interface Outcome {
+  winner: number;
+  p: number;
+}
+
+function outcomes(ctx: Ctx, B: Beliefs, me: number, plays: Play[]): Outcome[] {
+  const best = trickWinner(plays);
+  const led = plays[0].card.suit;
+  const li = suitIndex(led);
+  const later: number[] = [];
+  for (let k = plays.length; k < ctx.n; k++) later.push((ctx.leader + k) % ctx.n);
+  if (later.length === 0) return [{ winner: best.seat, p: 1 }];
+  const out: Outcome[] = [];
+  let stay = 1;
+  for (const j of later) {
+    // probability that j can and will beat the current best
+    let voidP = 1;
+    for (let k = 0; k < B.unseen.length; k++) if (B.unseen[k].suit === led) voidP *= 1 - B.P[k][j];
+    let none = 1;
+    for (let k = 0; k < B.unseen.length; k++) {
+      const x = B.unseen[k];
+      if (!beats(x, best.card, led)) continue;
+      const f = x.suit === led ? 1 : voidP;
+      none *= 1 - B.P[k][j] * f;
+    }
+    const q = 1 - none;
+    if (q > 0) out.push({ winner: j, p: stay * q });
+    stay *= 1 - q;
+  }
+  void li;
+  out.push({ winner: best.seat, p: stay });
+  return out;
+}
+
+function cardCost(c: Card): number {
+  return c.suit === "trump" ? 0.05 * (c.value + 1) : 0.01 * c.value;
+}
+
+function scoreOutcome(ctx: Ctx, plays: Play[], winner: number): number {
+  const rec: TrickRecord = { index: ctx.tricks.length, leader: ctx.leader, plays, winner };
+  const after = resolveTasks(ctx.tasks, evalCtxOf(ctx, ctx.tricks.concat(rec)));
+  const before = evalCtxOf(ctx, ctx.tricks);
+  let s = 0;
+  for (let i = 0; i < ctx.tasks.length; i++) {
+    const t = ctx.tasks[i];
+    if (t.status !== "pending") continue;
+    const r = after[i].status;
+    if (r === "done") s += 3 + 0.25 * ctx.diffs[i];
+    else if (r === "failed") s -= 50;
+    else s += desireIfWins(taskById(t.id).spec, t.owner as number, winner, before, plays) * (0.5 + 0.1 * ctx.diffs[i]);
+  }
+  return s;
+}
+
+/** Cards that would endanger one of my own "avoid" tasks if I were stuck with them: worth dumping in a trick I lose. */
+function liability(ctx: Ctx, me: number, c: Card): number {
+  let k = 0;
+  for (const t of ctx.tasks) {
+    if (t.status !== "pending" || t.owner !== me) continue;
+    const sp = taskById(t.id).spec;
+    if (sp.kind === "noSuit" && c.suit === sp.suit) k++;
+    else if (sp.kind === "noValue" && c.value === sp.value) k++;
+    else if (sp.kind === "exactTrumps" && sp.n === 0 && c.suit === "trump") k += 1.5;
+    else if (sp.kind === "noHighWin" && c.suit !== "trump" && c.value >= sp.min) k++;
+  }
+  return k;
+}
+
+function scoreCard(ctx: Ctx, B: Beliefs, me: number, c: Card): number {
+  const plays = ctx.cur.concat({ seat: me, card: c });
+  let s = 0;
+  let pWin = 0;
+  for (const o of outcomes(ctx, B, me, plays)) {
+    s += o.p * scoreOutcome(ctx, plays, o.winner);
+    if (o.winner === me) pWin += o.p;
+  }
+  return s + 1.2 * liability(ctx, me, c) * (1 - pWin) - cardCost(c);
+}
+
+function rankCards(ctx: Ctx, me: number, hand: readonly Card[]): { card: Card; score: number }[] {
+  const B = beliefs(ctx, me, hand);
+  return legalPlays(hand, ctx.cur)
+    .map((card) => ({ card, score: scoreCard(ctx, B, me, card) }))
+    .sort((a, b) => b.score - a.score);
+}
+
+// ---- simulation (hard rollouts) -------------------------------------------------------------
+
+function simPlay(ctx: Ctx, hands: Card[][], seat: number, card: Card): "going" | "won" | "lost" {
+  const h = hands[seat];
+  h.splice(h.findIndex((c) => c.id === card.id), 1);
+  ctx.handCounts[seat]--;
+  ctx.played[card.id] = 1;
+  ctx.loc[card.id] = -1;
+  ctx.cur.push({ seat, card });
+  if (ctx.cur.length === 1) ctx.leader = seat;
+  if (ctx.cur.length > 1 && card.suit !== ctx.cur[0].card.suit) ctx.hi[seat][suitIndex(ctx.cur[0].card.suit)] = 0;
+  if (ctx.cur.length < ctx.n) return "going";
+  const winner = trickWinner(ctx.cur).seat;
+  const rec: TrickRecord = { index: ctx.tricks.length, leader: ctx.leader, plays: ctx.cur, winner };
+  ctx.tricks.push(rec);
+  ctx.cur = [];
+  ctx.leader = winner;
+  const res = resolveTasks(ctx.tasks, evalCtxOf(ctx, ctx.tricks));
+  let failed = false;
+  res.forEach((r, i) => {
+    if (ctx.tasks[i].status === "pending" && r.status !== "pending") {
+      ctx.tasks[i].status = r.status;
+      if (r.status === "failed") failed = true;
+    }
+  });
+  if (failed) return "lost";
+  if (ctx.tasks.every((t) => t.status === "done")) return "won";
+  if (ctx.tricks.length >= ctx.total) return "lost";
+  return "going";
+}
+
+function sampleHands(ctx: Ctx, me: number, hand: readonly Card[], rnd: () => number): Card[][] {
+  const B = beliefs(ctx, me, hand);
+  const hands: Card[][] = Array.from({ length: ctx.n }, () => []);
+  hands[me] = hand.slice();
+  const room = ctx.handCounts.slice();
+  const rest: { x: Card; opts: number[] }[] = [];
+  for (let k = 0; k < B.unseen.length; k++) {
+    const x = B.unseen[k];
+    if (ctx.loc[x.id] >= 0) {
+      hands[ctx.loc[x.id]].push(x);
+      room[ctx.loc[x.id]]--;
+      continue;
+    }
+    const opts: number[] = [];
+    for (let j = 0; j < ctx.n; j++) if (B.P[k][j] > 0) opts.push(j);
+    rest.push({ x, opts });
+  }
+  // most constrained cards first, random among equals
+  rest.sort((a, b) => a.opts.length - b.opts.length || rnd() - 0.5);
+  for (const r of rest) {
+    let cand = r.opts.filter((j) => room[j] > 0);
+    if (cand.length === 0) cand = [...Array(ctx.n).keys()].filter((j) => j !== me && room[j] > 0);
+    if (cand.length === 0) cand = [...Array(ctx.n).keys()].filter((j) => j !== me);
+    let tot = 0;
+    for (const j of cand) tot += room[j] > 0 ? room[j] : 0.01;
+    let pick = rnd() * tot;
+    let j = cand[cand.length - 1];
+    for (const c of cand) {
+      pick -= room[c] > 0 ? room[c] : 0.01;
+      if (pick <= 0) { j = c; break; }
+    }
+    hands[j].push(r.x);
+    room[j]--;
+  }
+  return hands;
+}
+
+function rollout(ctx0: Ctx, hands0: Card[][], me: number, first: Card, budget: { moves: number }): number {
+  const ctx = cloneCtx(ctx0);
+  const hands = hands0.map((h) => h.slice());
+  let st = simPlay(ctx, hands, me, first);
+  budget.moves--;
+  while (st === "going") {
+    const seat = (ctx.leader + ctx.cur.length) % ctx.n;
+    const ranked = rankCards(ctx, seat, hands[seat]);
+    st = simPlay(ctx, hands, seat, ranked[0].card);
+    budget.moves--;
+  }
+  if (st === "won") return 1;
+  let done = 0;
+  for (const t of ctx.tasks) if (t.status === "done") done++;
+  return (0.3 * done) / Math.max(1, ctx.tasks.length);
+}
+
+function hardPick(ctx: Ctx, me: number, hand: readonly Card[], ranked: { card: Card; score: number }[], rnd: () => number, opts: BotOptions): Card {
+  const cands = ranked.slice(0, 5);
+  if (cands.length <= 1) return ranked[0].card;
+  const budget = { moves: opts.budgetMs !== undefined ? Math.max(40, Math.floor(opts.budgetMs * MOVES_PER_MS)) : DEFAULT_MOVES };
+  const deadline = opts.budgetMs !== undefined && typeof performance !== "undefined" && performance ? performance.now() + opts.budgetMs * 3 : Infinity;
+  const tot = cands.map(() => 0);
+  let samples = 0;
+  do {
+    const hands = sampleHands(ctx, me, hand, rnd);
+    for (let i = 0; i < cands.length; i++) tot[i] += rollout(ctx, hands, me, cands[i].card, budget);
+    samples++;
+  } while (budget.moves > 0 && samples < 200 && (typeof performance === "undefined" || !performance || performance.now() < deadline));
+  let best = 0;
+  let bestV = -Infinity;
+  for (let i = 0; i < cands.length; i++) {
+    const v = tot[i] / samples + 0.03 * Math.max(-10, Math.min(10, cands[i].score));
+    if (v > bestV) { bestV = v; best = i; }
+  }
+  return cands[best].card;
+}
+
+// ---- other decisions -------------------------------------------------------------------------
+
+function pendingTargets(ctx: Ctx): { ref: { suit: string; value: number }; owner: number }[] {
+  const out: { ref: { suit: string; value: number }; owner: number }[] = [];
+  ctx.tasks.forEach((t) => {
+    if (t.status !== "pending" || t.owner === null) return;
+    for (const r of targetCards(taskById(t.id).spec)) out.push({ ref: r, owner: t.owner });
+  });
+  return out;
+}
+
+function chooseCommunication(ctx: Ctx, me: number, hand: readonly Card[]): Action | null {
+  if (ctx.noComm || ctx.commUsed[me] || ctx.cur.length > 0 || ctx.tricks.length > ctx.total / 2) return null;
+  const targets = pendingTargets(ctx);
+  let best: { card: Card; fact: Fact; s: number } | null = null;
+  for (const c of hand) {
+    for (const f of trueFacts(hand, c)) {
+      let s = 0;
+      for (const t of targets) if (t.ref.suit === c.suit && t.ref.value === c.value) s += t.owner === me ? 0.8 : 3;
+      if (f === "only" && c.value >= 7) s += 1.5;
+      else if (f === "highest" && c.value >= 8) s += 1.2;
+      else if (f === "lowest" && c.value <= 2) s += 0.6;
+      if (best === null || s > best.s) best = { card: c, fact: f, s };
+    }
+  }
+  return best && best.s >= 2 ? { type: "communicate", cardId: best.card.id, fact: best.fact } : null;
+}
+
+function choosePassCard(v: PlayerView, me: number, hand: readonly Card[]): Card {
+  const left = (me + 1) % v.numPlayers;
+  const wanted = (c: Card, owner: number) =>
+    v.tasks.some((t) => t.owner === owner && targetCards(taskById(t.id).spec).some((r) => r.suit === c.suit && r.value === c.value));
+  let best: Card | null = null;
+  let bestS = -Infinity;
+  for (const c of hand) {
+    if (c.suit === "trump") continue;
+    const len = hand.filter((x) => x.suit === c.suit).length;
+    let s = -0.1 * c.value + (len > 1 ? 0.2 : 0);
+    if (wanted(c, left)) s += 5;
+    if (wanted(c, me)) s -= 5;
+    if (s > bestS) { bestS = s; best = c; }
+  }
+  return best as Card;
+}
+
+function chooseTask(v: PlayerView, me: number, hand: readonly Card[], rnd: () => number, level: BotLevel): number {
+  let best = -1;
+  let bestS = -Infinity;
+  v.tasks.forEach((t, i) => {
+    if (t.owner !== null) return;
+    if (me === v.captain && isCaptainBarred(taskById(t.id).spec) && v.tasks.some((o) => o.owner === null && !isCaptainBarred(taskById(o.id).spec))) return;
+    const d = difficultyOf(taskById(t.id), v.numPlayers as PlayerCount);
+    const s = handFit(taskById(t.id).spec, hand, v.numPlayers) + 0.05 * d + rnd() * (level === "easy" ? 1.2 : 0.1);
+    if (s > bestS) { bestS = s; best = i; }
+  });
+  return best;
+}
+
+/** Choose the action for `view.viewer`. Never stalls: throws only when the viewer has nothing to do. */
+export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => number = Math.random, opts: BotOptions = {}): Action {
+  const me = view.viewer;
+  if (me === null) throw new Error("spectators cannot act");
+  const hand = view.seats[me].hand ?? [];
+  if (view.phase === "draft") {
+    if (view.turn !== me) throw new Error("not your turn");
+    return { type: "takeTask", taskIndex: chooseTask(view, me, hand, rng, level) };
+  }
+  if (view.phase === "signal" && view.signal) {
+    if (view.signal.step === "vote") return { type: "skipSignal" };
+    return { type: "passCard", cardId: choosePassCard(view, me, hand).id };
+  }
+  if (view.phase !== "play") throw new Error("nothing to do");
+  if (view.turn !== me) throw new Error("not your turn");
+  const ctx = buildCtx(view);
+  if (level !== "easy" || rng() < 0.5) {
+    const comm = chooseCommunication(ctx, me, hand);
+    if (comm) return comm;
+  }
+  const ranked = rankCards(ctx, me, hand);
+  if (level === "easy") {
+    if (rng() < 0.12) return { type: "play", cardId: ranked[Math.floor(rng() * ranked.length)].card.id };
+    for (const r of ranked) r.score += (rng() - 0.5) * 4;
+    ranked.sort((a, b) => b.score - a.score);
+    return { type: "play", cardId: ranked[0].card.id };
+  }
+  if (level === "hard") return { type: "play", cardId: hardPick(ctx, me, hand, ranked, rng, opts).id };
+  return { type: "play", cardId: ranked[0].card.id };
+}
+
+export type { TaskSpec };

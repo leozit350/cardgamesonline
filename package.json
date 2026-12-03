@@ -7,8 +7,8 @@
     "apps/*"
   ],
   "scripts": {
-    "test": "npm run test -w @pnp/engine && npm run test -w @cgo/frame-0-engine && npm run test -w @cgo/bazaar-run-engine",
-    "typecheck": "tsc -p packages/engine && tsc -p packages/frame-0-engine && tsc -p packages/bazaar-run-engine && tsc -p apps/worker && tsc -p apps/web",
+    "test": "npm run test -w @pnp/engine && npm run test -w @cgo/frame-0-engine && npm run test -w @cgo/bazaar-run-engine && npm run test -w @cgo/the-group-engine",
+    "typecheck": "tsc -p packages/engine && tsc -p packages/frame-0-engine && tsc -p packages/bazaar-run-engine && tsc -p packages/the-group-engine && tsc -p apps/worker && tsc -p apps/web",
     "dev:web": "npm run dev -w @pnp/web",
     "dev:worker": "npm run dev -w @pnp/worker"
   },
