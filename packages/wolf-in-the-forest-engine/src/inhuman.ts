@@ -300,6 +300,13 @@ class Solver {
       return n;
     }
     const led = this.led;
+    // cards that can still interact: both hands, the pile, the decree and the trick in progress
+    const live = this.liveMasks;
+    for (let st = 0; st < 3; st++) live[st] = hm[st] | hm[3 + st];
+    for (let i = 0; i < this.pl; i++) live[suitOf(this.pile[i])] |= 1 << (this.pile[i] % 11);
+    live[suitOf(this.dec)] |= 1 << (this.dec % 11);
+    if (led >= 0) live[suitOf(led)] |= 1 << (led % 11);
+    if (this.sec >= 0) live[suitOf(this.sec)] |= 1 << (this.sec % 11);
     if (led >= 0) {
       const s = suitOf(led);
       const m = hm[p * 3 + s];
@@ -308,24 +315,31 @@ class Solver {
           if (m & 1) mv[o + n++] = s * 11;
           const hi = 31 - Math.clz32(m);
           if (hi !== 0) mv[o + n++] = s * 11 + hi;
-        } else {
-          let mm = m;
-          while (mm) {
-            const b = mm & -mm;
-            mm ^= b;
-            mv[o + n++] = s * 11 + (31 - Math.clz32(b));
-          }
-        }
+        } else n = this.suitMoves(o, n, s, m, live[s]);
         return n;
       }
     }
-    for (let s = 0; s < 3; s++) {
-      let m = hm[p * 3 + s];
-      while (m) {
-        const b = m & -m;
-        m ^= b;
-        mv[o + n++] = s * 11 + (31 - Math.clz32(b));
+    for (let s = 0; s < 3; s++) n = this.suitMoves(o, n, s, hm[p * 3 + s], live[s]);
+    return n;
+  }
+
+  liveMasks = new Int32Array(3);
+
+  /** Plays of one suit; of two power-less (even) ranks with only dead cards between them, only the lower is generated. */
+  suitMoves(o: number, n: number, s: number, m: number, live: number): number {
+    const mv = this.moves;
+    let prev = -1;
+    while (m) {
+      const b = m & -m;
+      m ^= b;
+      const bit = 31 - Math.clz32(b); // rank - 1
+      if (prev >= 0 && (bit & 1) === 1 && (prev & 1) === 1) {
+        // ranks bit+1 and prev+1 are both even; merge when no live card lies strictly between
+        const between = ((1 << bit) - 1) & ~((1 << (prev + 1)) - 1);
+        if ((between & live) === 0) { prev = bit; continue; }
       }
+      mv[o + n++] = s * 11 + bit;
+      prev = bit;
     }
     return n;
   }
@@ -747,22 +761,22 @@ export function chooseInhumanAction(view: PlayerView, rng: () => number, opts: I
   const sums = new Array<number>(actions.length).fill(0);
   const moves = actions.map(actionToMove);
   const remaining = 13 - view.trickNo;
-  let depth = remaining <= 6 ? remaining : 3; // tricks searched ahead of the root
+  if (remaining > exactTricks()) return rolloutChoice(view, me, actions, sm, rng, budget, opts);
   let samples = 0;
   let spent = 0;
-  let sampleCost = 0;
-  const sample = (dp: number, hard: boolean): boolean => {
+  let fails = 0;
+  // One exact solve of every action on a sampled deal; gives up when a single deal costs more than 1/8 of the budget.
+  const sample = (): boolean => {
     const { opp, pile } = deal(sm, rng);
     loadRoot(sv, view, me, opp, pile);
     sv.tt.clear();
-    sv.limit = Math.min(13, view.trickNo + dp);
+    sv.limit = 13;
     sv.aborted = false;
     sv.nodes = 0;
-    sv.maxNodes = hard ? 1e9 : Math.max(2000, maxTotal - spent);
-    sv.deadline = hard ? Infinity : start + budget;
+    sv.maxNodes = Math.max(2000, Math.min(maxTotal - spent, maxTotal / 8));
+    sv.deadline = Math.min(start + budget, nowMs() + budget / 8);
     const vals: number[] = [];
-    // snapshot the root so every action starts from the same position
-    sv.save(MAX_FRAMES - 1);
+    sv.save(MAX_FRAMES - 1); // every action starts from the same position
     for (let i = 0; i < moves.length; i++) {
       sv.apply(moves[i]);
       vals.push(sv.search(0, -1e6, 1e6));
@@ -775,29 +789,18 @@ export function chooseInhumanAction(view: PlayerView, rng: () => number, opts: I
     samples++;
     return true;
   };
-  if (remaining > exactTricks()) return rolloutChoice(view, me, actions, sm, rng, budget, opts);
-  // an unconditional shallow sample guarantees an answer
-  sample(1, true);
-  for (;;) {
-    const elapsed = nowMs() - start;
-    if (elapsed >= budget || spent >= maxTotal || samples >= (opts.maxSamples ?? 120)) break;
-    const t0 = nowMs();
-    const nb = spent;
-    const ok = sample(depth, false);
-    const dt = nowMs() - t0;
-    if (!ok) {
-      if (depth > 1) depth--;
-      else break;
-      continue;
-    }
-    sampleCost = Math.max(dt, 0.01);
-    void nb;
-    // widen the horizon while a sample costs little relative to the budget (aim for ~25 samples)
-    if (depth < remaining && sampleCost * 25 < budget - elapsed) depth++;
+  const cap = opts.maxSamples ?? 200;
+  while (nowMs() - start < budget && spent < maxTotal && samples < cap) {
+    if (!sample() && ++fails >= (samples === 0 ? 1 : 3)) break;
+  }
+  if (samples === 0) {
+    // too deep to solve exactly in this budget: determinized rollouts with whatever is left
+    const left = Math.max(5, budget - (nowMs() - start));
+    return rolloutChoice(view, me, actions, sm, rng, left, { ...opts, maxNodes: Math.max(20000, maxTotal - spent) });
   }
   if (opts.stats) {
     opts.stats.samples = samples;
-    opts.stats.depth = depth;
+    opts.stats.depth = remaining;
     opts.stats.nodes = spent;
   }
   let best = 0;
@@ -806,7 +809,7 @@ export function chooseInhumanAction(view: PlayerView, rng: () => number, opts: I
 }
 
 /** Positions with at most this many tricks left are solved exactly (alpha-beta over sampled deals); earlier ones use many rollouts. */
-const exactTricks = (): number => 5;
+const exactTricks = (): number => Number((globalThis as { __EX?: number }).__EX ?? 11);
 
 /** Many determinized rollouts over deals consistent with everything public (voids, known cards, pile size), plus the normal-level estimate. */
 function rolloutChoice(view: PlayerView, me: number, actions: Action[], sm: Sampler, rng: () => number, budget: number, opts: InhumanOptions): Action {
