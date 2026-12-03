@@ -1,0 +1,217 @@
+// The "inhuman" bot. Still honest: it sees only a PlayerView (own hand plus public information), never the
+// full state. It spends a large time budget on determinized search:
+//   * hidden hands are sampled consistent with everything public (voids from not following suit, communicated
+//     cards and their position meaning, cards known to sit in a hand);
+//   * every candidate (each legal card, and each worthwhile communication) is rolled out to the end of the
+//     mission with the normal policy on the SAME sampled deals (common random numbers), with successive
+//     halving to concentrate samples on the contenders;
+//   * in the draft every task choice is judged by simulating the rest of the draft and whole missions, so
+//     tasks are picked by estimated success probability instead of a hand-fit heuristic.
+
+import type { Action, Card, Fact, PlayerView, TaskInstance } from "./types";
+import { DECK_SIZE } from "./playerCounts";
+import { cardById, trueFacts } from "./rules";
+import { isCaptainBarred, taskById } from "./tasks";
+import { predictTricks } from "./taskAi";
+import { buildCtx, chooseTask, cloneCtx, finishRollout, pendingTargets, rankCards, rollout, sampleHands, suitIndexOf, type BotOptions, type Ctx } from "./bot";
+
+declare const performance: { now(): number } | undefined;
+
+const MOVES_PER_MS = 25;
+const MAX_CANDIDATES = 8;
+const MAX_COMM_OPTIONS = 3;
+const COMM_MARGIN = 0.03;
+
+const hasClock = (): boolean => typeof performance !== "undefined" && !!performance;
+const clock = (): number => (hasClock() ? (performance as { now(): number }).now() : 0);
+
+interface Budget { moves: number }
+
+interface Option<T> {
+  action: Action;
+  /** Prior bias added to the mean result (heuristic preference). */
+  prior: number;
+  run: (deal: T, b: Budget) => number;
+}
+
+/**
+ * Picks the best option by repeated paired evaluation on sampled deals. Successive halving keeps the contenders;
+ * stops early when the leader is clearly ahead or all options always give the same result.
+ */
+function race<T>(options: Option<T>[], sample: () => T, budgetMs: number, scale = 1): Action {
+  if (options.length === 1) return options[0].action;
+  const b: Budget = { moves: Math.max(80, Math.floor(budgetMs * scale * MOVES_PER_MS)) };
+  const deadline = hasClock() ? clock() + budgetMs * scale : Infinity;
+  const res: number[][] = options.map(() => []);
+  let active = options.map((_, i) => i);
+  const mean = (i: number) => res[i].reduce((x, y) => x + y, 0) / Math.max(1, res[i].length);
+  const score = (i: number) => mean(i) + options[i].prior;
+  let d = 0;
+  while (b.moves > 0 && clock() < deadline && d < 600) {
+    const deal = sample();
+    for (const i of active) res[i].push(options[i].run(deal, b));
+    d++;
+    if (d === 12 && active.length > 4) active = active.slice().sort((x, y) => score(y) - score(x)).slice(0, 4);
+    else if (d === 30 && active.length > 2) active = active.slice().sort((x, y) => score(y) - score(x)).slice(0, 2);
+    if (d >= 24 && d % 6 === 0) {
+      const ord = active.slice().sort((x, y) => score(y) - score(x));
+      const a = ord[0], c = ord[1];
+      if (c === undefined) break;
+      let m = 0, q = 0;
+      const len = Math.min(res[a].length, res[c].length);
+      for (let k = 0; k < len; k++) { const x = res[a][k] - res[c][k]; m += x; q += x * x; }
+      m /= len;
+      const varr = Math.max(0, q / len - m * m);
+      const se = Math.sqrt(varr / len);
+      const gap = m + options[a].prior - options[c].prior;
+      if (gap > 0 && (varr === 0 ? m > 0.02 : gap / se > 3.2)) break;
+      // every contender has behaved identically so far: more samples will not separate them
+      if (varr === 0 && m === 0 && d >= 48 && active.every((i) => res[i].every((x) => x === res[active[0]][0]))) break;
+    }
+  }
+  let best = active[0];
+  for (const i of active) if (score(i) > score(best)) best = i;
+  return options[best].action;
+}
+
+// ---- play ---------------------------------------------------------------------------------------
+
+function commCtx(ctx: Ctx, me: number, card: Card, fact: Fact): Ctx {
+  const c = cloneCtx(ctx);
+  c.commUsed[me] = true;
+  const si = suitIndexOf(card);
+  c.loc[card.id] = me;
+  if (fact === "highest") c.hi[me][si] = Math.min(c.hi[me][si], card.value - 1);
+  else if (fact === "lowest") c.lo[me][si] = Math.max(c.lo[me][si], card.value + 1);
+  else c.hi[me][si] = 0;
+  return c;
+}
+
+function commCandidates(ctx: Ctx, me: number, hand: readonly Card[]): { card: Card; fact: Fact; s: number }[] {
+  if (ctx.noComm || ctx.commUsed[me] || ctx.cur.length > 0 || ctx.tricks.length > 0.6 * ctx.total) return [];
+  const targets = pendingTargets(ctx);
+  const out: { card: Card; fact: Fact; s: number }[] = [];
+  for (const c of hand) {
+    if (c.suit === "trump") continue;
+    for (const f of trueFacts(hand, c)) {
+      let s = 0;
+      for (const t of targets) if (t.ref.suit === c.suit && t.ref.value === c.value) s += t.owner === me ? 0.8 : 3;
+      if (f === "only") s += 0.3 + 0.1 * c.value;
+      else if (f === "highest") s += 0.1 * c.value;
+      else s += 0.1 * (10 - c.value);
+      out.push({ card: c, fact: f, s });
+    }
+  }
+  return out.sort((a, b) => b.s - a.s).slice(0, MAX_COMM_OPTIONS);
+}
+
+export function inhumanPlay(ctx: Ctx, me: number, hand: readonly Card[], rnd: () => number, opts: BotOptions): Action {
+  const ranked = rankCards(ctx, me, hand);
+  const comms = commCandidates(ctx, me, hand);
+  if (ranked.length === 1 && comms.length === 0) return { type: "play", cardId: ranked[0].card.id };
+  const budgetMs = opts.budgetMs ?? 1200;
+  const options: Option<Card[][]>[] = ranked.slice(0, MAX_CANDIDATES).map((r) => ({
+    action: { type: "play", cardId: r.card.id } as Action,
+    prior: (0.03 * Math.max(-10, Math.min(10, r.score))) / 10,
+    run: (hands, b) => rollout(ctx, hands, me, r.card, b),
+  }));
+  for (const c of comms) {
+    const c2 = commCtx(ctx, me, c.card, c.fact);
+    const first = rankCards(c2, me, hand)[0].card;
+    options.push({
+      action: { type: "communicate", cardId: c.card.id, fact: c.fact },
+      prior: -COMM_MARGIN,
+      run: (hands, b) => rollout(c2, hands, me, first, b),
+    });
+  }
+  return race(options, () => sampleHands(ctx, me, hand, rnd), budgetMs);
+}
+
+// ---- draft --------------------------------------------------------------------------------------
+
+function shuffleInPlace<T>(a: T[], rnd: () => number): T[] {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** A full deal consistent with my hand (nothing else is known during the draft). */
+function sampleDraftDeal(v: PlayerView, me: number, hand: readonly Card[], rnd: () => number): Card[][] {
+  const mine = new Set(hand.map((c) => c.id));
+  const rest: Card[] = [];
+  for (let id = 0; id < DECK_SIZE; id++) if (!mine.has(id)) rest.push(cardById(id));
+  shuffleInPlace(rest, rnd);
+  let pos = 0;
+  return v.seats.map((s, i) => {
+    if (i === me) return hand.slice();
+    const h = rest.slice(pos, pos + s.handCount);
+    pos += s.handCount;
+    return h;
+  });
+}
+
+/** Finishes the draft after `first`: later seats take tasks with the normal heuristic. Null if it cannot be completed. */
+function completeDraft(v: PlayerView, me: number, first: Action, hands: Card[][], rnd: () => number): TaskInstance[] | null {
+  const n = v.numPlayers;
+  const tasks: TaskInstance[] = v.tasks.map((t) => ({ ...t }));
+  const extra = v.modifiers.some((m) => m.type === "captainExtra");
+  const owned = (s: number) => tasks.filter((t) => t.owner === s).length;
+  const take = (s: number, i: number) => {
+    tasks[i].owner = s;
+    if (extra && s === v.captain && owned(s) === 1) return s; // the captain picks twice
+    return (s + 1) % n;
+  };
+  let seat = first.type === "takeTask" ? take(me, first.taskIndex) : (me + 1) % n;
+  for (let guard = 0; guard < n * 6 && tasks.some((t) => t.owner === null); guard++) {
+    const remaining = tasks.filter((t) => t.owner === null).length;
+    const after = (v.captain + n - seat - 1) % n;
+    const canPass = v.passAllowed && remaining <= after && !(extra && seat === v.captain && owned(seat) === 0);
+    const pseudo: PlayerView = { ...v, viewer: seat, turn: seat, tasks, canPass };
+    const act = chooseTask(pseudo, seat, hands[seat], rnd, "normal");
+    if (act.type === "takeTask") seat = take(seat, act.taskIndex);
+    else if (canPass) seat = (seat + 1) % n;
+    else {
+      const i = tasks.findIndex((t, k) => t.owner === null && !(seat === v.captain && isCaptainBarred(taskById(t.id).spec) && tasks.some((o, j) => j !== k && o.owner === null)));
+      if (i < 0) return null;
+      seat = take(seat, i);
+    }
+  }
+  if (tasks.some((t) => t.owner === null)) return null;
+  for (const t of tasks) {
+    if (taskById(t.id).spec.kind === "predict" && t.owner !== null) t.prediction = predictTricks(hands[t.owner], n);
+  }
+  return tasks;
+}
+
+function playOutMission(v: PlayerView, me: number, tasks: TaskInstance[], hands: Card[][], b: Budget): number {
+  const pseudo: PlayerView = { ...v, viewer: me, phase: "play", tasks, tricks: [], trick: [], leader: v.captain, turn: v.captain, comms: [], signal: null };
+  const ctx = buildCtx(pseudo);
+  ctx.tasks = tasks.map((t) => ({ ...t, status: "pending" as const }));
+  return finishRollout(ctx, hands.map((h) => h.slice()), "going", b);
+}
+
+export function inhumanDraft(v: PlayerView, me: number, hand: readonly Card[], rnd: () => number, opts: BotOptions): Action {
+  const normal = chooseTask(v, me, hand, rnd, "normal");
+  const cands: Action[] = [];
+  v.tasks.forEach((t, i) => {
+    if (t.owner !== null) return;
+    if (me === v.captain && isCaptainBarred(taskById(t.id).spec) && v.tasks.some((o) => o.owner === null && !isCaptainBarred(taskById(o.id).spec))) return;
+    cands.push({ type: "takeTask", taskIndex: i });
+  });
+  if (v.canPass) cands.push({ type: "passTask" });
+  if (cands.length <= 1) return cands[0] ?? normal;
+  const same = (a: Action, b: Action) => a.type === b.type && (a.type !== "takeTask" || a.taskIndex === (b as typeof a).taskIndex);
+  interface Deal { hands: Card[][] }
+  const options: Option<Deal>[] = cands.map((a) => ({
+    action: a,
+    prior: same(a, normal) ? 0.004 : 0,
+    run: (deal, b) => {
+      const tasks = completeDraft(v, me, a, deal.hands, rnd);
+      return tasks ? playOutMission(v, me, tasks, deal.hands, b) : 0;
+    },
+  }));
+  const budgetMs = opts.budgetMs ?? 1200;
+  return race(options, () => ({ hands: sampleDraftDeal(v, me, hand, rnd) }), budgetMs, 1.5);
+}
