@@ -35,10 +35,12 @@ export function saveSoloLevels(game: string, levels: SeatLevel[]) {
   try { localStorage.setItem(key(game), JSON.stringify(levels)); } catch { /* storage unavailable */ }
 }
 
+const stop = (e: Event) => e.stopPropagation(); // nameplates may be click / drop targets
+
 /** Compact select for one bot. */
 export function LevelSelect({ value, onChange, label, disabled }: { value: SeatLevel; onChange: (l: SeatLevel) => void; label: string; disabled?: boolean }) {
   return (
-    <select class="lvl-select" aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange((e.target as HTMLSelectElement).value as SeatLevel)}>
+    <select class="lvl-select" aria-label={label} value={value} disabled={disabled} onClick={stop} onPointerDown={stop} onKeyDown={stop} onChange={(e) => onChange((e.target as HTMLSelectElement).value as SeatLevel)}>
       {SEAT_LEVELS.map((l) => <option key={l} value={l}>{SEAT_LEVEL_LABEL[l]}</option>)}
     </select>
   );
