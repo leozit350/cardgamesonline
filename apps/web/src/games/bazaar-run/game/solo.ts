@@ -1,7 +1,8 @@
 import {
-  apply as applyAction, botDelayMs, chooseBotAction, newGame, nextRound as startNextRound, viewFor,
+  CLIENT_BOT_BUDGET_MS, apply as applyAction, botDelayMs, chooseBotAction, newGame, nextRound as startNextRound, viewFor,
   type Action, type BotLevel, type GameEvent, type GameState, type PlayerView, type SeatInfo,
 } from "@cgo/bazaar-run-engine";
+import { BotRunner } from "../../../shared/botRunner";
 import { getName } from "../../../shared/playerId";
 import { Emitter, type GameController, type Update } from "./controller";
 
@@ -19,6 +20,7 @@ export class SoloGame extends Emitter implements GameController {
   state!: GameState;
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private disposed = false;
+  private runner: BotRunner<PlayerView, Action, BotLevel> | null = null;
   private lastEvents: GameEvent[] = [];
   private lastActorBot = false;
 
@@ -65,7 +67,22 @@ export class SoloGame extends Emitter implements GameController {
     const s = this.state;
     if (s.phase === "play" && s.turn !== 0) {
       const seat = s.turn;
-      this.after(botDelayMs(this.lastEvents, this.lastActorBot), () => this.botAct(seat));
+      const delay = botDelayMs(this.lastEvents, this.lastActorBot);
+      const level = this.level;
+      if (level === "hard" || level === "inhuman") {
+        // Strong bots think in a Web Worker, in parallel with the animation delay.
+        const version = s.version;
+        const at = Date.now() + delay;
+        this.runner ??= new BotRunner<PlayerView, Action, BotLevel>(() => new Worker(new URL("./bot.worker.ts", import.meta.url), { type: "module" }));
+        this.runner.choose(viewFor(s, seat), level, CLIENT_BOT_BUDGET_MS[level])
+          .catch(() => chooseBotAction(viewFor(s, seat), "normal"))
+          .then((action) => this.after(Math.max(0, at - Date.now()), () => {
+            if (this.state.version !== version) return;
+            this.botAct(seat, action);
+          }));
+      } else {
+        this.after(delay, () => this.botAct(seat));
+      }
     } else if (s.phase === "roundEnd") {
       this.nextRoundAt = Date.now() + 12000;
       this.after(12000, () => this.nextRound());
@@ -73,11 +90,11 @@ export class SoloGame extends Emitter implements GameController {
     }
   }
 
-  private botAct(seat: number) {
+  private botAct(seat: number, chosen?: Action) {
     const s = this.state;
     if (!(s.phase === "play" && s.turn === seat)) return;
     try {
-      this.apply(seat, chooseBotAction(viewFor(s, seat), this.level));
+      this.apply(seat, chosen ?? chooseBotAction(viewFor(s, seat), this.level));
     } catch (e) { console.error("bot failed", e); }
   }
 
@@ -110,5 +127,5 @@ export class SoloGame extends Emitter implements GameController {
     this.startGame();
   }
 
-  dispose() { this.disposed = true; this.timers.forEach(clearTimeout); this.timers.clear(); }
+  dispose() { this.disposed = true; this.runner?.dispose(); this.timers.forEach(clearTimeout); this.timers.clear(); }
 }
