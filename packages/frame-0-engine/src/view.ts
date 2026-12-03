@@ -30,6 +30,7 @@ export function viewFor(state: GameState, seat: number | null): PlayerView {
     discardTop: state.discard.length > 0 ? state.discard[state.discard.length - 1] : null,
     discardCount: state.discard.length,
     recentDiscards: state.discard.slice(-RECENT_DISCARDS),
+    discardPile: state.discard.slice(),
     seats,
     roundWinner: state.roundWinner,
     turnsThisRound: state.turnsThisRound,

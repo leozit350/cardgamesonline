@@ -9,7 +9,7 @@ import { Logo } from "./Card";
 import { HowTo } from "./HowTo";
 
 const PLAYER_OPTIONS = SUPPORTED_PLAYER_COUNTS.map((v) => ({ v, t: String(v) }));
-const LEVELS: { v: BotLevel; t: string }[] = [{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }];
+const LEVELS: { v: BotLevel; t: string }[] = [{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }, { v: "inhuman", t: "Inhuman" }];
 
 export function Home() {
   const [name, setNameState] = useState(getName());

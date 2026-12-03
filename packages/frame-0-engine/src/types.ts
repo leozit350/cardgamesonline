@@ -106,6 +106,8 @@ export interface PlayerView {
   discardCount: number;
   /** Last few discards, oldest first (top of pile last). */
   recentDiscards: Card[];
+  /** The whole face-up discard pile, oldest first (public information; lets bots count cards exactly). */
+  discardPile?: Card[];
   seats: SeatView[];
   roundWinner: number | null;
   turnsThisRound: number;
