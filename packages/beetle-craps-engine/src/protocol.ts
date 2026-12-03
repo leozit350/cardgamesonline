@@ -4,6 +4,8 @@
 import type { Action, GameEvent, PlayerView } from "./types";
 import type { PlayerCount } from "./playerCounts";
 
+export type BotLevelName = "easy" | "normal" | "hard" | "inhuman";
+
 export type SeatKind = "human" | "bot";
 
 export interface SeatInfo {
@@ -11,7 +13,7 @@ export interface SeatInfo {
   kind: SeatKind;
   name: string; // display name (bots get generated names)
   connected: boolean; // humans only; bots always true
-  botLevel?: "easy" | "normal" | "hard";
+  botLevel?: BotLevelName;
   /** Humans only. "active": connected; "away": connected but AFK past the timeout; "disconnected": socket closed. */
   status?: "active" | "away" | "disconnected";
   /** Humans only, private rooms: absent past the timeout, so others may press "Continue without them" (continueWithout). */
@@ -24,7 +26,7 @@ export interface RoomInfo {
   code: string; // 5-char room code, uppercase, no ambiguous chars (no 0/O/1/I)
   isPublic: boolean; // public rooms are eligible for quick play
   numPlayers: PlayerCount;
-  botLevel?: "easy" | "normal" | "hard"; // private rooms only: room-wide level for every bot seat (public rooms: random per bot, hidden, field omitted)
+  botLevel?: BotLevelName; // private rooms only: room-wide level for every bot seat (public rooms: random per bot, hidden, field omitted)
   hostId: string | null; // playerId of host (private rooms); null for public
   status: "lobby" | "playing" | "finished";
   seats: SeatInfo[];
@@ -32,10 +34,11 @@ export interface RoomInfo {
 }
 
 export type ClientMsg =
-  | { t: "hello"; playerId: string; name: string } // first message after connecting
+  | { t: "hello"; playerId: string; name: string; canBot?: boolean } // first message after connecting
   | { t: "sit"; seat: number } // lobby only: take an empty/bot seat
   | { t: "stand" } // give seat back to a bot
-  | { t: "config"; numPlayers?: PlayerCount; botLevel?: "easy" | "normal" | "hard" } // host; numPlayers lobby only, botLevel also mid-game in private rooms (at least one field)
+  | { t: "config"; numPlayers?: PlayerCount; botLevel?: BotLevelName } // host; numPlayers lobby only, botLevel also mid-game in private rooms (at least one field)
+  | { t: "seatLevel"; seat: number; level: BotLevelName } // host, private rooms: set one bot seat's level (lobby or mid-game)
   | { t: "continueWithout"; seat: number } // private rooms: a seated human hands an absent player's seat to a bot
   | { t: "reclaim" } // take back the seat a bot took over (AFK or disconnect)
   | { t: "stillHere" } // on the clock: resets the AFK takeover timer
@@ -43,6 +46,7 @@ export type ClientMsg =
   | { t: "action"; action: Action; version: number } // version = PlayerView.version the client saw
   | { t: "rematch" } // after gameOver
   | { t: "chat"; text: string }
+  | { t: "botAction"; seat: number; action: Action; version: number } // answer to botTurn: the bot move computed in this browser
   | { t: "ping" };
 
 export type ServerMsg =
@@ -51,6 +55,7 @@ export type ServerMsg =
   | { t: "state"; view: PlayerView; events: GameEvent[] } // events that led to this view (may be empty on resync)
   | { t: "error"; code: string; message: string }
   | { t: "chat"; from: string; text: string; at: number }
+  | { t: "botTurn"; seat: number; level: BotLevelName; view: PlayerView; delayMs: number } // asks a connected client to compute a bot move (hard/inhuman)
   | { t: "pong" };
 
 /** HTTP API on the worker (all JSON, CORS-enabled):

@@ -1,3 +1,4 @@
+import { LevelSelect } from "../../../shared/SeatLevels";
 import { CAMPAIGN_MISSIONS, SUPPORTED_PLAYER_COUNTS, maxTarget, type BotLevelName, type Mode, type PlayerCount } from "@cgo/the-group-engine";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Seg } from "../../../shared/Seg";
@@ -10,7 +11,7 @@ import { Logo } from "./Art";
 import { Table } from "./Table";
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
-const LEVELS: { v: BotLevelName; t: string }[] = [{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }];
+const LEVELS: { v: BotLevelName; t: string }[] = [{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }, { v: "inhuman", t: "Inhuman" }];
 
 export function RoomPage({ code }: { code: string }) {
   const ref = useRef<OnlineGame | null>(null);
@@ -61,7 +62,9 @@ export function RoomPage({ code }: { code: string }) {
             <li key={s.seat} class={me === s.seat ? "me" : ""}>
               <span class={`grp-sdot ${s.kind === "human" && !s.connected ? "off" : ""}`} />
               <span class="grp-seat-name">{s.name}{me === s.seat && " (you)"}</span>
-              <span class="grp-badge">{s.kind === "bot" ? `bot${s.botLevel ? ` · ${cap(s.botLevel)}` : ""}` : s.connected ? "human" : "away"}</span>
+              {s.kind === "bot" && host && !room.isPublic && s.botLevel
+                ? <><span class="grp-badge">bot</span><LevelSelect value={s.botLevel} label={`${s.name} difficulty`} onChange={(l) => g.seatLevel(s.seat, l)} /></>
+                : <span class="grp-badge">{s.kind === "bot" ? `bot${s.botLevel ? ` · ${cap(s.botLevel)}` : ""}` : s.connected ? "human" : "away"}</span>}
               {s.kind === "human" && room.hostId && room.hostId === getPlayerId() && me === s.seat && <span class="grp-badge ok">host</span>}
               {s.kind === "bot" && me === null && <button class="btn small" onClick={() => g.sit(s.seat)}>Sit here</button>}
               {s.kind === "bot" && me !== null && me !== s.seat && <button class="btn small ghost" onClick={() => g.sit(s.seat)}>Move here</button>}
@@ -78,12 +81,12 @@ export function RoomPage({ code }: { code: string }) {
             {mc.mode === "campaign"
               ? <div class="row"><span>Mission</span><input class="grp-numin" type="number" min={1} max={CAMPAIGN_MISSIONS} value={mc.mission} aria-label="Mission" onChange={(e) => g.config({ mission: Number((e.target as HTMLInputElement).value) || 1 })} /></div>
               : <div class="row"><span>Difficulty</span><input class="grp-numin" type="number" min={1} max={maxTarget(room.numPlayers)} value={mc.targetDifficulty} aria-label="Difficulty" onChange={(e) => g.config({ targetDifficulty: Number((e.target as HTMLInputElement).value) || 1 })} /></div>}
-            {!room.isPublic && room.botLevel && <div class="row"><span>Bot difficulty</span><Seg<BotLevelName> label="Bot difficulty" value={room.botLevel} onChange={(l) => g.config({ botLevel: l })} options={LEVELS} /></div>}
+            {!room.isPublic && room.botLevel && <div class="row"><span>All bots</span><Seg<BotLevelName | "mixed"> label="Bot difficulty" value={g.botLevel ?? "mixed"} onChange={(l) => { if (l !== "mixed") g.config({ botLevel: l }); }} options={LEVELS} /></div>}
             <button class="btn primary big" data-testid="start" onClick={() => g.start()}>Start game</button>
             <p class="hint">Empty seats are filled by bots.</p>
           </div>
         ) : (
-          <p class="muted">{room.botLevel ? `Bot difficulty: ${cap(room.botLevel)}. ` : ""}{room.hostId ? "Waiting for the host to start…" : "Waiting for the game to start…"}{room.isPublic && " Public rooms also start automatically shortly after the first player sits."}</p>
+          <p class="muted">{room.hostId ? "Waiting for the host to start…" : "Waiting for the game to start…"}{room.isPublic && " Public rooms also start automatically shortly after the first player sits."}</p>
         )}
         {g.lastError && <p class="error" role="alert">{g.lastError}</p>}
         {!g.connected && <p class="hint">Reconnecting…</p>}

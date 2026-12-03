@@ -7,4 +7,5 @@ export { viewFor, legalActions, legalFromView, isLegal } from "./view";
 export * from "./rules";
 export { chooseBotAction } from "./bot";
 export type { BotLevel } from "./bot";
+export { chooseInhuman, INHUMAN_TUNING } from "./inhuman";
 export { mulberry32 } from "./rng";

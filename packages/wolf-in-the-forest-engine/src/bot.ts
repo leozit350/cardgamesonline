@@ -17,14 +17,22 @@ import { TRICK_POINTS } from "./playerCounts";
 import { applyMut, enumerateActions } from "./game";
 import { allCards, legalPlays, same, sortHand, suitIndex, trickWinner } from "./rules";
 import { shuffle } from "./rng";
+import { chooseInhumanAction } from "./inhuman";
 
-export type BotLevel = "easy" | "normal" | "hard";
+export type BotLevel = "easy" | "normal" | "hard" | "inhuman";
+
+/** Budgets (ms) the web client gives the strong bots when it computes them for a room (or solo). */
+export const CLIENT_BOT_BUDGET_MS = { hard: 30, inhuman: 1500 } as const;
 
 export interface BotOptions {
   /** Wall-clock budget for the hard bot (ms). Default 30. */
   budgetMs?: number;
   /** Cap on simulated plays for the hard bot (the Workers clock does not advance during CPU work). Default 300 per ms of budget (about 1.5 us per move). */
   maxMoves?: number;
+  /** Cap on searched nodes for the inhuman bot (default 3000 per ms of budget). */
+  maxNodes?: number;
+  maxSamples?: number;
+  stats?: { samples: number; depth: number; nodes: number };
 }
 
 const ALL = allCards();
@@ -71,7 +79,7 @@ for (let t = 0; t <= 14; t++) {
 
 // ---------------------------------------------------------------- normal estimate
 
-interface Ctx {
+export interface Ctx {
   seat: number;
   hand: Card[];
   decree: Card;
@@ -83,7 +91,7 @@ interface Ctx {
   led: Card | null;
 }
 
-function ctxFromView(view: PlayerView): Ctx {
+export function ctxFromView(view: PlayerView): Ctx {
   const seat = view.viewer as number;
   const played = new Uint8Array(33);
   for (const c of view.played) played[cidx(c)] = 1;
@@ -155,7 +163,7 @@ function bestSwapValue(c: Ctx, hand: Card[], plays: TrickPlay[]): { card: Card |
   return best;
 }
 
-function scoreActions(c: Ctx, actions: Action[]): number[] {
+export function scoreActions(c: Ctx, actions: Action[]): number[] {
   return actions.map((a) => {
     if (a.type === "swap") {
       const nh = a.card ? sortHand([...c.hand.filter((x) => !same(x, a.card as Card)), c.decree]) : c.hand;
@@ -179,7 +187,7 @@ function scoreActions(c: Ctx, actions: Action[]): number[] {
 // ---------------------------------------------------------------- hard: determinized rollouts
 
 /** Cheap band-targeting policy for rollouts (works on full state). */
-function fastAction(s: GameState): Action {
+export function fastAction(s: GameState): Action {
   const seat = s.turn;
   const p = s.players[seat];
   const hand = p.hand;
@@ -222,7 +230,7 @@ function fastAction(s: GameState): Action {
   return { type: "play", card: pick };
 }
 
-function buildState(view: PlayerView, oppHand: Card[], pile: Card[]): GameState {
+export function buildState(view: PlayerView, oppHand: Card[], pile: Card[]): GameState {
   const me = view.viewer as number;
   const players = view.seats.map((sv, i) => ({
     hand: i === me ? (sv.hand as Card[]).map((c) => ({ ...c })) : oppHand.map((c) => ({ ...c })),
@@ -313,6 +321,7 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
   const actions = enumerateActions(me.hand, c.led, view.pending, seat);
   if (actions.length === 0) throw new Error("bot has no legal action");
   if (actions.length === 1) return actions[0];
+  if (level === "inhuman") return chooseInhumanAction(view, rng, { budgetMs: opts.budgetMs, maxNodes: opts.maxNodes, maxSamples: opts.maxSamples, stats: opts.stats });
   if (level === "easy" && rng() < 0.2) return actions[Math.floor(rng() * actions.length)];
   const scores = scoreActions(c, actions);
   if (level === "easy") {

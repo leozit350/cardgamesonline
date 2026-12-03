@@ -12,7 +12,7 @@ describe("botDelayMs", () => {
     expect(d).toBeGreaterThanOrEqual(250);
     expect(d).toBeLessThanOrEqual(400);
   });
-  it("waits at least the animation plus a beat, and Scout & Show allows for both", () => {
+  it("waits at least the animation plus a beat, and Pick & Play allows for both", () => {
     expect(botDelayMs([show(3)], false, () => 0)).toBeGreaterThanOrEqual(animationMs([show(3)]) + 200);
     const ss = [scout(true), show(2)];
     expect(animationMs(ss)).toBeGreaterThan(animationMs([show(2)]));

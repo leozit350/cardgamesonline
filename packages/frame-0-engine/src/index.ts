@@ -6,5 +6,5 @@ export { newGame, nextRound, apply, isLegal, legalActions, totals, targetScore, 
 export { RuleError, prefixLength, prefixScore, isFrame0, longestRun, runBonus } from "./rules";
 export { viewFor } from "./view";
 export { chooseBotAction } from "./bot";
-export type { BotLevel } from "./bot";
+export type { BotLevel, BotOptions } from "./bot";
 export { mulberry32 } from "./rng";

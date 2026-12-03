@@ -5,6 +5,6 @@ export * from "./playerCounts";
 export { newGame, nextRound, apply, isLegal, legalActions, enumerateActions, sealsToWin, goodsScore, emptyStackCount } from "./game";
 export { RuleError, bonusTierFor, minSell, isPrecious, isGood, sortHand } from "./rules";
 export { viewFor } from "./view";
-export { chooseBotAction } from "./bot";
-export type { BotLevel } from "./bot";
+export { chooseBotAction, CLIENT_BOT_BUDGET_MS } from "./bot";
+export type { BotLevel, BotOptions } from "./bot";
 export { mulberry32 } from "./rng";

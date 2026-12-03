@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { ANIM_MS, SUPPORTED_PLAYER_COUNTS, WINDOW_MS, ACTION_KINDS, botDelayMs, isPlayerCount, apply as applyAction, chooseBotAction, newGame as createGame, legalActions, viewFor } from "@cgo/insurrection-engine";
+import { ANIM_MS, SUPPORTED_PLAYER_COUNTS, WINDOW_MS, ACTION_KINDS, botDelayMs, isPlayerCount, apply as applyAction, chooseBotAction, clientBudgetMs, DELEGATED_LEVELS, newGame as createGame, legalActions, viewFor } from "@cgo/insurrection-engine";
 import type { BotLevel, PlayerCount, Action, ApplyResult, ClientMsg, GameEvent, GameState, RoomInfo, SeatInfo, ServerMsg } from "@cgo/insurrection-engine";
 import type { Env } from "../env";
 import type { LobbySummary } from "./lobby";
@@ -18,7 +18,7 @@ interface SeatRec {
   name: string;
   /** Human's id. Kept while a bot holds the seat after a disconnect takeover, so they can reclaim it. */
   playerId: string | null;
-  botLevel: "easy" | "normal" | "hard";
+  botLevel: BotLevel;
   /** Private rooms: this human passed the away timeout (AFK or disconnected); others may continue without them. */
   away?: boolean;
 }
@@ -41,7 +41,11 @@ interface Meta {
   reservations: Reservation[];
   timers: Timer[];
 }
-interface Att { hello: boolean; playerId: string; name: string; seat: number | null }
+interface Att { hello: boolean; playerId: string; name: string; seat: number | null; canBot?: boolean }
+
+/** Extra time after the delegated decision should be done before the server computes a cheap move itself. */
+const BOT_FALLBACK_SLACK_MS = 4000;
+const WINDOW_FALLBACK_SLACK_MS = 1500;
 
 export interface InitOpts {
   code: string;
@@ -91,6 +95,9 @@ export class InsurrectionRoom extends DurableObject<Env> {
   private lastWasAllow = false;
   /** A human just arrived at a round nobody has played in yet: no bot moves before this time (the deal animation plays first). */
   private dealHoldUntil = 0;
+  /** The delegated bot move being computed in a browser (memory only: the fallback bot timer is the persisted safety net). */
+  private pendingBot: { seat: number; v: number; pid: string } | null = null;
+  private lastDriver: string | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -255,9 +262,21 @@ export class InsurrectionRoom extends DurableObject<Env> {
         }
         if (n === undefined && lv === undefined) return this.err(ws, "bad_config", "Nothing to change");
         if (n !== undefined && !isPlayerCount(n)) return this.err(ws, "bad_config", `numPlayers must be one of ${SUPPORTED_PLAYER_COUNTS.join(", ")}`);
-        if (lv !== undefined && lv !== "easy" && lv !== "normal" && lv !== "hard") return this.err(ws, "bad_config", "botLevel must be easy, normal or hard");
+        if (lv !== undefined && lv !== "easy" && lv !== "normal" && lv !== "hard" && lv !== "inhuman") return this.err(ws, "bad_config", "botLevel must be easy, normal, hard or inhuman");
         if (n !== undefined && !this.resize(n)) return this.err(ws, "too_many_players", "Too many players seated for that size");
         if (lv !== undefined) { m.botLevel = lv; for (const x of m.seats) if (x.kind === "bot") x.botLevel = lv; }
+        this.afterSeatChange();
+        return;
+      }
+      case "seatLevel": {
+        const { seat, level } = msg as { seat: unknown; level: unknown };
+        if (m.hostId !== a.playerId) return this.err(ws, "not_host", "Only the host can do that");
+        if (m.isPublic) return this.err(ws, "not_allowed", "The bot level is fixed in public games");
+        if (m.status === "finished") return this.err(ws, "bad_phase", "Game is over");
+        if (!isInt(seat, 0, m.numPlayers - 1)) return this.err(ws, "bad_seat", "Invalid seat");
+        if (level !== "easy" && level !== "normal" && level !== "hard" && level !== "inhuman") return this.err(ws, "bad_config", "level must be easy, normal, hard or inhuman");
+        if (m.seats[seat].kind !== "bot") return this.err(ws, "not_bot", "That seat is not a bot");
+        m.seats[seat].botLevel = level;
         this.afterSeatChange();
         return;
       }
@@ -328,6 +347,10 @@ export class InsurrectionRoom extends DurableObject<Env> {
         this.applyResult(res, a.seat);
         return;
       }
+      case "botAction": {
+        this.handleBotAction(a, msg);
+        return;
+      }
       case "rematch": {
         const s = this.state;
         if (a.seat === null) return this.err(ws, "not_seated", "Spectators cannot do that");
@@ -385,7 +408,7 @@ export class InsurrectionRoom extends DurableObject<Env> {
     }
     m.reservations = m.reservations.filter((r) => r.playerId !== pid);
     if (seat !== null) this.seatHuman(seat, pid, name);
-    const att: Att = { hello: true, playerId: pid, name, seat };
+    const att: Att = { hello: true, playerId: pid, name, seat, canBot: msg.canBot === true };
     ws.serializeAttachment(att);
     if (m.hostId === null && seat !== null) m.hostId = pid;
 
@@ -523,6 +546,17 @@ export class InsurrectionRoom extends DurableObject<Env> {
   }
 
   /** The bot seat that should answer next: the chooser, the player on turn, or one still-undecided bot in an open window. */
+  private botSeatsToAct(): number[] {
+    const s = this.state, m = this.meta;
+    if (!s || !m || m.status !== "playing") return [];
+    const isBot = (i: number) => m.seats[i]?.kind === "bot";
+    if (s.phase === "action") return isBot(s.turn) ? [s.turn] : [];
+    if (s.phase === "lose") return s.pending && isBot(s.pending.loser!) ? [s.pending.loser!] : [];
+    if (s.phase === "exchange") return s.pending && isBot(s.pending.actor) ? [s.pending.actor] : [];
+    if (s.phase === "window" && s.pending) return s.pending.eligible.filter((i) => !s.pending!.passed.includes(i) && isBot(i));
+    return [];
+  }
+
   private botSeatToAct(random = false): number {
     const s = this.state, m = this.meta;
     if (!s || !m || m.status !== "playing") return -1;
@@ -538,14 +572,69 @@ export class InsurrectionRoom extends DurableObject<Env> {
     return -1;
   }
 
+  /** Hard and inhuman bots are computed in a connected player's browser; the server only ever runs cheap levels. */
+  private isDelegated(level: BotLevel): level is "hard" | "inhuman" {
+    return (DELEGATED_LEVELS as readonly string[]).includes(level);
+  }
+
+  /** A seated, present human whose browser can run bots. Prefers the previous driver. */
+  private pickDriver(): WebSocket | null {
+    const m = this.meta!;
+    let best: { ws: WebSocket; seat: number; prev: boolean } | null = null;
+    for (const w of this.openSockets()) {
+      const a = this.att(w);
+      if (!a.hello || !a.canBot || a.seat === null) continue;
+      const seat = m.seats[a.seat];
+      if (!seat || seat.kind !== "human" || seat.playerId !== a.playerId || seat.away) continue;
+      const cand = { ws: w, seat: a.seat, prev: a.playerId === this.lastDriver };
+      if (!best || (cand.prev && !best.prev) || (cand.prev === best.prev && cand.seat < best.seat)) best = cand;
+    }
+    return best ? best.ws : null;
+  }
+
+  /** Ask a browser to compute the move of bot `seat`. Returns true when the request was sent. */
+  private delegate(seat: number, delayMs: number): boolean {
+    const s = this.state, m = this.meta;
+    if (!s || !m) return false;
+    const level = m.seats[seat].botLevel;
+    if (!this.isDelegated(level)) return false;
+    const driver = this.pickDriver();
+    if (!driver) return false;
+    const pid = this.att(driver).playerId;
+    this.pendingBot = { seat, v: s.version, pid };
+    this.lastDriver = pid;
+    this.send(driver, { t: "botTurn", seat, level, view: viewFor(s, seat), delayMs: Math.round(delayMs) });
+    return true;
+  }
+
+  private handleBotAction(a: Att, msg: ClientMsg & { t: "botAction" }) {
+    const s = this.state, m = this.meta, p = this.pendingBot;
+    try {
+      if (!s || !m || !p || m.status !== "playing") return;
+      if (p.pid !== a.playerId || p.seat !== msg.seat || p.v !== s.version || msg.version !== s.version) return;
+      if (m.seats[p.seat]?.kind !== "bot" || !this.botSeatsToAct().includes(p.seat)) return;
+      const action = parseAction((msg as any).action);
+      if (!action) return;
+      const res = applyAction(s, p.seat, action);
+      this.pendingBot = null;
+      this.lastWasAllow = action.type === "allow";
+      this.applyResult(res, p.seat);
+    } catch (e) {
+      console.log("botAction ignored", (e as any)?.message ?? e); // the fallback timer plays the move
+    }
+  }
+
   private botStep() {
-    const seat = this.botSeatToAct(true);
     const s = this.state;
+    const pb = this.pendingBot;
+    const seat = pb && s && pb.v === s.version && this.botSeatsToAct().includes(pb.seat) ? pb.seat : this.botSeatToAct(true);
+    this.pendingBot = null;
     if (seat < 0 || !s) return;
     const level = this.meta!.seats[seat].botLevel;
+    const serverLevel: BotLevel = level === "easy" ? "easy" : "normal";
     let res: ApplyResult | null = null;
     try {
-      res = applyAction(s, seat, chooseBotAction(viewFor(s, seat), level, Math.random, { budgetMs: 3 }));
+      res = applyAction(s, seat, chooseBotAction(viewFor(s, seat), serverLevel, Math.random));
     } catch (e) {
       console.error("bot action failed, falling back", e);
       try { res = applyAction(s, seat, legalActions(s, seat)[0]); } catch (e2) { console.error("bot fallback failed", e2); }
@@ -605,6 +694,7 @@ export class InsurrectionRoom extends DurableObject<Env> {
     if (m.isPublic && m.status === "lobby" && humans) {
       if (!m.timers.some((t) => t.kind === "autostart")) this.addTimer({ kind: "autostart", at: now + this.autostartMs });
     } else m.timers = m.timers.filter((t) => t.kind !== "autostart");
+    if (this.pendingBot && (!s || this.pendingBot.v !== s.version)) this.pendingBot = null;
     if (sockets > 0) {
       m.timers = m.timers.filter((t) => t.kind !== "idle");
       if (this.botSeatToAct() >= 0) {
@@ -615,7 +705,17 @@ export class InsurrectionRoom extends DurableObject<Env> {
             // Bots answer a window one by one; a plain "allow" has nothing to animate, so they follow quickly.
             delay = this.lastWasAllow ? 350 + Math.random() * 450 : delay + Math.random() * 900;
           }
-          this.addTimer({ kind: "bot", at: now + delay, v: s!.version });
+          // Deal hold first, so a delegated move is also not sent before the deal animation ends.
+          if (s && s.phase === "action" && s.version === 0 && this.dealHoldUntil > now) delay = Math.max(delay, this.dealHoldUntil - now);
+          let at = now + delay;
+          const seat = this.botSeatToAct(true);
+          if (seat >= 0 && this.delegate(seat, delay)) {
+            // Fallback only: if the browser never answers, the server plays a cheap move well inside the window.
+            const level = m.seats[seat].botLevel as "hard" | "inhuman";
+            const inWindow = s!.phase === "window";
+            at = now + delay + clientBudgetMs(level, s!.phase) + (inWindow ? WINDOW_FALLBACK_SLACK_MS : BOT_FALLBACK_SLACK_MS);
+          }
+          this.addTimer({ kind: "bot", at, v: s!.version });
         }
         // Deliberate one-off push: never let the first bot move start while a human is still watching the deal.
         if (s && s.phase === "action" && s.version === 0 && this.dealHoldUntil > now) {
@@ -711,12 +811,11 @@ export class InsurrectionRoom extends DurableObject<Env> {
 
   private async destroy() {
     const code = this.meta!.code;
-    const wasPublic = this.meta!.isPublic;
     this.meta = null;
     this.state = null;
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
-    if (wasPublic) {
+    {
       try { await this.env.INSURRECTION_LOBBY.get(this.env.INSURRECTION_LOBBY.idFromName("lobby")).remove(code); } catch { /* ignore */ }
     }
   }
@@ -807,7 +906,8 @@ export class InsurrectionRoom extends DurableObject<Env> {
 
   private reportLobby() {
     const m = this.meta;
-    if (!m || !m.isPublic) return;
+    // Private rooms report too (for the hub's player count); the lobby never quick-plays into them.
+    if (!m) return;
     const now = Date.now();
     const botSeats = m.seats.filter((s) => s.kind === "bot").length;
     const reserved = m.reservations.filter((r) => r.expires > now).length;
@@ -820,6 +920,7 @@ export class InsurrectionRoom extends DurableObject<Env> {
       openSeats: m.status === "finished" ? 0 : Math.max(0, botSeats - reserved),
       online: m.seats.filter((x) => x.kind === "human" && !!x.playerId && this.hasOpenSocket(x.playerId)).length,
       updatedAt: now,
+      isPublic: m.isPublic,
     };
     this.ctx.waitUntil(
       this.env.INSURRECTION_LOBBY.get(this.env.INSURRECTION_LOBBY.idFromName("lobby")).update(summary).catch((e) => console.error("lobby update failed", e)),

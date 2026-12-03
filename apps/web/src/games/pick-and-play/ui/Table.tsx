@@ -1,4 +1,5 @@
 import { useRerender } from "../../../shared/hooks";
+import { LevelSelect } from "../../../shared/SeatLevels";
 import { PLAYER_COUNT_RULES, beats, classifyShow, topValue, type Action, type BotLevel, type GameEvent, type HeldCard, type PlayerView, type SeatView } from "@pnp/engine";
 import type { CSSProperties } from "preact";
 import { createPortal } from "preact/compat";
@@ -93,7 +94,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         const oc = oldV?.active?.cards[idx];
         const val = oc ? topValue(oc) : topValue({ card: e.card, flipped: e.flipped });
         return `${who(e.seat)} scouted the ${e.fromEnd} ${val}${oc && oc.flipped !== e.flipped ? " (flipped)" : ""} into slot ${e.insertAt + 1}` +
-          (e.usedScoutShow ? " (Scout & Show)" : "");
+          (e.usedScoutShow ? " (Pick & Play)" : "");
       }
       case "handFlipped":
         return e.flipped ? `${who(e.seat)} flipped ${verb(e.seat, "your", "their")} hand` : null;
@@ -269,7 +270,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const baseHand = previewing ? dealt.slice().reverse().map((h) => ({ card: h.card, flipped: !h.flipped })) : dealt;
   const activeCards = v.active?.cards ?? [];
 
-  // local (previewed) hand/active after a pending Scout & Show scout
+  // local (previewed) hand/active after a pending Pick & Play scout
   const takenCard = pending && v.active ? v.active.cards[pending.fromEnd === "left" ? 0 : activeCards.length - 1] : null;
   const localHand = pending && takenCard ? insertHeld(baseHand, pending.insertAt, { card: takenCard.card, flipped: takenCard.flipped !== pending.flip }) : baseHand;
   const localActive = pending ? (pending.fromEnd === "left" ? activeCards.slice(1) : activeCards.slice(0, -1)) : activeCards;
@@ -288,11 +289,11 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     if (!selIdx.length) return null;
     if (!sel) return { ok: false, text: "Selected cards must be next to each other" };
     if (pending && limited) return { ok: false, text: "Confirm your scout first (or Undo)" };
-    if (pending && !ssAvailable) return { ok: false, text: "Scout & Show already used this round" };
+    if (pending && !ssAvailable) return { ok: false, text: "Pick & Play already used this round" };
     const cards = localHand.slice(sel.a, sel.b + 1);
     const kind = classifyShow(cards);
     if (!kind) return { ok: false, text: "Not a valid combo" };
-    const name = (pending ? "Scout & Show: " : "") + (kind === "set" ? (cards.length === 1 ? "Single card" : `Set of ${cards.length}`) : `Run of ${cards.length}`);
+    const name = (pending ? "Pick & Play: " : "") + (kind === "set" ? (cards.length === 1 ? "Single card" : `Set of ${cards.length}`) : `Run of ${cards.length}`);
     const wins = beats(cards, localActive.length ? localActive : null);
     return wins ? { ok: true, text: localActive.length ? `${name} — beats current` : name }
       : { ok: false, text: `${name} — doesn't beat current` };
@@ -343,7 +344,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const nOpp = order.length;
   // All opponents in one row across the top, clockwise from the player after you (left to right).
   const top = order;
-  const oppProps = (seat: number) => ({ v, seat, info: names[seat], showKnown, nameOf });
+  const oppProps = (seat: number) => ({ v, seat, info: names[seat], showKnown, nameOf, onLevel: ctrl.setSeatLevel });
 
   const turnName = v.phase === "play" ? nameOf(v.turn) : "";
   const banner = v.phase === "flip"
@@ -356,11 +357,16 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         <button class="btn ghost small" onClick={onLeave} aria-label="Leave game">Leave</button>
         <Wordmark height={26} />
         <div class="round-info" aria-live="polite" data-testid="round-info">Round {Math.min(v.round + 1, v.totalRounds)}/{v.totalRounds}</div>
-        {ctrl.botLevel && <label class="bot-level" title={ctrl.setLevel ? "Bot difficulty (applies to every bot's next move)" : "Bot difficulty"}>
+        {(ctrl.botLevel || ctrl.mixedLevels) && !ctrl.setSeatLevel && <label class="bot-level" title="Bot difficulty">
           <span>Bots</span>
-          {ctrl.setLevel
-            ? <select aria-label="Bot difficulty" value={ctrl.botLevel} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
-            : <b aria-label="Bot difficulty">{LEVEL_LABEL[ctrl.botLevel]}</b>}
+          <b aria-label="Bot difficulty">{ctrl.botLevel ? LEVEL_LABEL[ctrl.botLevel] : "Mixed"}</b>
+        </label>}
+        {ctrl.setSeatLevel && ctrl.setLevel && <label class="bot-level" title="Set every bot's difficulty (or use the selector on each bot)">
+          <span>Bots</span>
+          <select aria-label="All bots difficulty" value={ctrl.botLevel ?? "mixed"} onChange={(e) => { const v = (e.target as HTMLSelectElement).value; if (v !== "mixed") ctrl.setLevel!(v as BotLevel); }}>
+            {!ctrl.botLevel && <option value="mixed" disabled>Mixed</option>}
+            {(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}
+          </select>
         </label>}
         <label class="toggle small-toggle" title="Show the values of cards you know on opponents' card backs">
           <input type="checkbox" checked={showKnown} onChange={toggleKnown} /> <span>Memory aid</span>
@@ -444,15 +450,15 @@ function Chips({ sv, labelSS, limited }: { sv: SeatView; labelSS?: boolean; limi
         </span>
       ) : <>
       <span class="chip" data-token={sv.seat} title="Scout tokens" aria-label={`Tokens ${sv.scoutTokens}`}><Icon k="tok" />{sv.scoutTokens}</span>
-      <span class={`chip ss ${sv.scoutShowAvailable ? "on" : "off"}`} title={sv.scoutShowAvailable ? "Scout & Show available" : "Scout & Show used"} aria-label={sv.scoutShowAvailable ? "Scout and Show available" : "Scout and Show used"}><Icon k="ss" />{labelSS && <span class="sslabel">{sv.scoutShowAvailable ? "Scout & Show ready" : "Scout & Show used"}</span>}</span>
+      <span class={`chip ss ${sv.scoutShowAvailable ? "on" : "off"}`} title={sv.scoutShowAvailable ? "Pick & Play ready" : "Pick & Play used"} aria-label={sv.scoutShowAvailable ? "Pick & Play ready" : "Pick & Play used"}><Icon k="ss" />{labelSS && <span class="sslabel">{sv.scoutShowAvailable ? "Pick & Play ready" : "Pick & Play used"}</span>}</span>
       </>}
       <span class="chip total" title="Total score (previous rounds)" aria-label={`Total ${sv.total}`}><Icon k="sum" />{sv.total}</span>
     </div>
   );
 }
 
-const LEVEL_LABEL = { easy: "Easy", normal: "Normal", hard: "Hard" } as const;
-function Opponent({ v, seat, info, showKnown, nameOf }: { v: PlayerView; seat: number; info?: { kind: string; connected: boolean; botLevel?: "easy" | "normal" | "hard"; status?: string }; showKnown: boolean; nameOf: (s: number, y?: boolean) => string }) {
+const LEVEL_LABEL = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman" } as const;
+function Opponent({ v, seat, info, showKnown, nameOf, onLevel }: { v: PlayerView; seat: number; info?: { kind: string; connected: boolean; botLevel?: BotLevel; status?: string }; showKnown: boolean; nameOf: (s: number, y?: boolean) => string; onLevel?: (seat: number, l: BotLevel) => void }) {
   const sv = v.seats[seat];
   const fanRef = useRef<HTMLDivElement>(null);
   const fw = useWidth(fanRef);
@@ -468,7 +474,8 @@ function Opponent({ v, seat, info, showKnown, nameOf }: { v: PlayerView; seat: n
       <div class="opp-head">
         <span class={`dot ${info?.connected === false ? "off" : "on"}`} title={info?.connected === false ? "Disconnected" : "Connected"} />
         <span class="name">{nameOf(seat, false)}</span>
-        {isBot && <span class="badge">bot{info?.botLevel ? ` · ${LEVEL_LABEL[info.botLevel]}` : ""}</span>}
+        {isBot && onLevel && info?.botLevel && <LevelSelect value={info.botLevel} label={`${nameOf(seat, false)} difficulty`} onChange={(l) => onLevel(seat, l)} />}
+        {isBot && !(onLevel && info?.botLevel) && <span class="badge">bot{info?.botLevel ? ` · ${LEVEL_LABEL[info.botLevel]}` : ""}</span>}
         {info?.status === "away" && <span class="badge wait">away</span>}
         {v.phase === "flip" && <span class={`badge ${sv.flipDecided ? "ok" : "wait"}`}>{sv.flipDecided ? "decided" : "deciding"}</span>}
         <span class="cnt" title="Cards in hand">{sv.handSize}</span>
@@ -669,7 +676,7 @@ function ActionBar(p: {
   else if (p.carry && p.carry.kbd) msg = "Left/Right to choose a gap, Enter to place, F to flip, Esc to put it back.";
   else if (p.combo) msg = p.combo.text;
   else if (p.pending && p.limited) msg = "Card added (green outline). Confirm the scout, or Undo.";
-  else if (p.pending) msg = p.ssAvailable ? "Card added (green outline). End your turn, or select cards and Show (Scout & Show)." : "Card added (green outline). Scout & Show already used this round: end your turn.";
+  else if (p.pending) msg = p.ssAvailable ? "Card added (green outline). End your turn, or select cards and Show (Pick & Play)." : "Card added (green outline). Pick & Play already used this round: end your turn.";
   else if (p.limited && p.noChips && p.hasActive && !p.isOwnShow) msg = "No scout chips left — you must Show. Select neighbouring cards to show.";
   else if (p.limited && p.hasActive && !p.isOwnShow) msg = `Select neighbouring cards to show, or scout an end card (${p.chipsLeft} chip${p.chipsLeft === 1 ? "" : "s"} left).`;
   else msg = p.hasActive ? "Select neighbouring cards to show, or pick up an end card of the table cards to scout." : "Select neighbouring cards to show.";
@@ -685,7 +692,7 @@ function ActionBar(p: {
           ? <button class="btn small ghost end-quiet" onClick={p.onEnd}>{p.limited ? "Confirm scout" : "End turn (scout only)"}</button>
           : p.pending && <button class="btn primary" autoFocus onClick={p.onEnd}>{p.limited ? "Confirm scout" : "End turn (scout only)"}</button>}
         {/* The Show button stays in the layout while carrying (hidden) so the bar's height never changes. */}
-        {!(p.pending && p.limited) && <button class="btn primary" disabled={!!p.carry || !myTurn || !p.combo?.ok || (!!p.pending && !p.ssAvailable)} onClick={p.onShow} title={p.pending && !p.ssAvailable ? "Scout & Show already used this round" : undefined}>{p.pending ? "Show (Scout & Show)" : "Show"}</button>}
+        {!(p.pending && p.limited) && <button class="btn primary" disabled={!!p.carry || !myTurn || !p.combo?.ok || (!!p.pending && !p.ssAvailable)} onClick={p.onShow} title={p.pending && !p.ssAvailable ? "Pick & Play already used this round" : undefined}>{p.pending ? "Show (Pick & Play)" : "Show"}</button>}
       </div>
     </div>
   );

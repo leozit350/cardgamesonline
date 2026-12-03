@@ -40,7 +40,7 @@ function successRate(level: BotLevel, n: PlayerCount, mission: number, games: nu
   return wins / games;
 }
 
-const LEVELS: BotLevel[] = ["easy", "normal", "hard"];
+const LEVELS = ["easy", "normal", "hard"] as const;
 
 /** A mission with exactly one task, owned by `owner`, played to its end by bots at `level`. */
 function singleTaskMission(taskId: string, n: PlayerCount, seed: number, level: BotLevel): GameState {
@@ -150,4 +150,71 @@ describe("bots", () => {
     console.log(`hard@5ms: mean ${(stats.totalMs / plays).toFixed(2)} ms/play, max ${stats.maxMs.toFixed(2)} ms (${plays} plays)`);
     if (!(globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CI) expect(stats.maxMs).toBeLessThan(40); // timing is only asserted locally; shared CI runners are too noisy
   });
+});
+
+describe("inhuman bot", () => {
+  it("plays whole missions legally (draft, signal, communication, play) at every player count", () => {
+    for (const n of [3, 4, 5] as const) {
+      for (const mission of [3, 12, 22]) {
+        const s = newGame({ numPlayers: n, seed: 40 + mission, mode: "campaign", mission }).state;
+        const end = driveMission(s, Array(n).fill("inhuman"), mulberry32(n * mission), { budgetMs: 6 });
+        expect(end.phase).toBe("missionEnd");
+      }
+    }
+  });
+
+  it("handles a one-task mission of every task kind", () => {
+    const seen = new Set<string>();
+    for (const def of TASK_CATALOG) {
+      if (seen.has(def.spec.kind)) continue;
+      seen.add(def.spec.kind);
+      const n: PlayerCount = def.difficulty[4] !== undefined ? 4 : 5;
+      expect(singleTaskMission(def.id, n, 5, "inhuman").phase, def.id).toBe("missionEnd");
+    }
+  });
+
+  it("mixes with other levels", () => {
+    const s = newGame({ numPlayers: 5, seed: 3, mode: "free", mission: 1, targetDifficulty: 12 }).state;
+    expect(driveMission(s, ["inhuman", "normal", "hard", "easy", "inhuman"], mulberry32(2), { budgetMs: 6 }).phase).toBe("missionEnd");
+  });
+
+  it("respects its time budget", () => {
+    let worst = 0;
+    for (let seed = 1; seed <= 3; seed++) {
+      let state = newGame({ numPlayers: 4, seed, mode: "campaign", mission: 14 }).state;
+      const rng = mulberry32(seed);
+      for (let step = 0; state.phase !== "missionEnd"; step++) {
+        let seat = state.turn;
+        if (state.phase === "signal" && state.signal!.step === "pass") seat = state.signal!.picks.findIndex((p) => p === null);
+        if (state.phase === "predict") seat = seatsToAct(state)[0];
+        const t0 = performance.now();
+        const a = chooseBotAction(viewFor(state, seat), "inhuman", rng, { budgetMs: 40 });
+        worst = Math.max(worst, performance.now() - t0);
+        state = apply(state, seat, a).state;
+      }
+    }
+    console.log(`inhuman@40ms: worst decision ${worst.toFixed(0)} ms`);
+    if (!process.env.CI) expect(worst).toBeLessThan(40 * 1.5 * 3 + 60);
+  });
+
+  it("strength: an all-inhuman team beats an all-hard team (BOT_STRENGTH=1)", () => {
+    const full = process.env.BOT_STRENGTH === "1";
+    const games = full ? 60 : 2;
+    const rate = (level: BotLevel, budgetMs: number) => {
+      let wins = 0, total = 0;
+      for (const mission of [8, 14, 20]) {
+        for (let g = 0; g < games; g++) {
+          const s = newGame({ numPlayers: 4, seed: 9000 + g * 37 + mission, mode: "campaign", mission }).state;
+          const end = driveMission(s, Array(4).fill(level), mulberry32(g * 31 + 7), { budgetMs });
+          total++;
+          if (end.result!.success) wins++;
+        }
+      }
+      return wins / total;
+    };
+    const hard = rate("hard", 100);
+    const inhuman = rate("inhuman", full ? 300 : 5);
+    console.log(`\nsuccess rate, 4 players, missions 8/14/20 (${games} each): hard@100ms ${(hard * 100).toFixed(0)}%  inhuman@${full ? 300 : 5}ms ${(inhuman * 100).toFixed(0)}%`);
+    if (full) expect(inhuman).toBeGreaterThan(hard);
+  }, 3_600_000);
 });

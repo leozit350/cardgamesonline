@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { ANIM_MS, CAMPAIGN_MISSIONS, SUPPORTED_PLAYER_COUNTS, botDelayMs, isPlayerCount, maxTarget, apply as applyAction, chooseBotAction, newGame as createGame, legalActions, nextMission as startNextMission, seatsToAct, taskById, viewFor } from "@cgo/the-group-engine";
+import { ANIM_MS, CAMPAIGN_MISSIONS, SUPPORTED_PLAYER_COUNTS, botDelayMs, isPlayerCount, maxTarget, apply as applyAction, chooseBotAction, CLIENT_BOT_BUDGET_MS, newGame as createGame, legalActions, nextMission as startNextMission, seatsToAct, taskById, viewFor } from "@cgo/the-group-engine";
 import type { BotLevel, Fact, Mode, MissionConfig, PlayerCount, Action, ApplyResult, ClientMsg, GameEvent, GameState, RoomInfo, SeatInfo, ServerMsg } from "@cgo/the-group-engine";
 import type { Env } from "../env";
 import type { LobbySummary } from "./lobby";
@@ -19,7 +19,7 @@ interface SeatRec {
   name: string;
   /** Human's id. Kept while a bot holds the seat after a disconnect takeover, so they can reclaim it. */
   playerId: string | null;
-  botLevel: "easy" | "normal" | "hard";
+  botLevel: BotLevel;
   /** Private rooms: this human passed the away timeout (AFK or disconnected); others may continue without them. */
   away?: boolean;
 }
@@ -42,7 +42,7 @@ interface Meta {
   reservations: Reservation[];
   timers: Timer[];
 }
-interface Att { hello: boolean; playerId: string; name: string; seat: number | null }
+interface Att { hello: boolean; playerId: string; name: string; seat: number | null; canBot?: boolean }
 
 export interface InitOpts {
   code: string;
@@ -111,6 +111,9 @@ export class GroupRoom extends DurableObject<Env> {
   private lastActorWasBot = false;
   /** A human just arrived at a round nobody has played in yet: no bot moves before this time (the deal animation plays first). */
   private dealHoldUntil = 0;
+  /** The delegated bot move being computed in a browser (memory only; the fallback timer covers losses). */
+  private pendingBot: { seat: number; v: number; pid: string } | null = null;
+  private lastDriver: string | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -192,7 +195,7 @@ export class GroupRoom extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ hello: false, playerId: "", name: "", seat: null } satisfies Att);
+    server.serializeAttachment({ hello: false, playerId: "", name: "", seat: null, canBot: false } satisfies Att);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -284,7 +287,7 @@ export class GroupRoom extends DurableObject<Env> {
         if (mode !== undefined && !lobby) return this.err(ws, "bad_phase", "Game already started");
         if ((mis !== undefined || tgt !== undefined) && !lobby && !between) return this.err(ws, "bad_phase", "The mission can only change between missions");
         if (n !== undefined && !isPlayerCount(n)) return this.err(ws, "bad_config", `numPlayers must be one of ${SUPPORTED_PLAYER_COUNTS.join(", ")}`);
-        if (lv !== undefined && lv !== "easy" && lv !== "normal" && lv !== "hard") return this.err(ws, "bad_config", "botLevel must be easy, normal or hard");
+        if (lv !== undefined && lv !== "easy" && lv !== "normal" && lv !== "hard" && lv !== "inhuman") return this.err(ws, "bad_config", "botLevel must be easy, normal, hard or inhuman");
         if (mode !== undefined && mode !== "campaign" && mode !== "free") return this.err(ws, "bad_config", "mode must be campaign or free");
         if (mis !== undefined && !isInt(mis, 1, CAMPAIGN_MISSIONS)) return this.err(ws, "bad_config", `mission must be 1-${CAMPAIGN_MISSIONS}`);
         if (tgt !== undefined && !isInt(tgt, 1, maxTarget(5))) return this.err(ws, "bad_config", "targetDifficulty out of range");
@@ -300,6 +303,17 @@ export class GroupRoom extends DurableObject<Env> {
         if (mis !== undefined) { m.mission.mission = mis; if (between) m.reconfig = true; }
         if (tgt !== undefined) { m.mission.targetDifficulty = tgt; if (between) m.reconfig = true; }
         m.mission.targetDifficulty = Math.min(m.mission.targetDifficulty, maxTarget(m.numPlayers));
+        this.afterSeatChange();
+        return;
+      }
+      case "seatLevel": {
+        const { seat, level } = msg as { seat: unknown; level: unknown };
+        if (m.hostId !== a.playerId) return this.err(ws, "not_host", "Only the host can do that");
+        if (m.isPublic) return this.err(ws, "not_allowed", "The bot level is fixed in public games");
+        if (!isInt(seat, 0, m.numPlayers - 1)) return this.err(ws, "bad_seat", "Invalid seat");
+        if (level !== "easy" && level !== "normal" && level !== "hard" && level !== "inhuman") return this.err(ws, "bad_config", "level must be easy, normal, hard or inhuman");
+        if (m.seats[seat].kind !== "bot") return this.err(ws, "not_bot", "That seat is not a bot");
+        m.seats[seat].botLevel = level;
         this.afterSeatChange();
         return;
       }
@@ -367,9 +381,28 @@ export class GroupRoom extends DurableObject<Env> {
         this.applyResult(res);
         return;
       }
+      case "botAction": {
+        this.acceptBotAction(a, msg as any);
+        return;
+      }
       case "nextMission": {
         const s = this.state;
         if (a.seat === null) return this.err(ws, "not_seated", "Spectators cannot do that");
+        const c = msg as any;
+        if (c.mode !== undefined || c.mission !== undefined || c.targetDifficulty !== undefined) {
+          // Host of a private room: deal a chosen mission now, even in the middle of the current one.
+          if (m.hostId !== a.playerId) return this.err(ws, "not_host", "Only the host can choose the mission");
+          if (m.isPublic) return this.err(ws, "not_allowed", "Settings are fixed in public games");
+          if (m.status !== "playing" || !s) return this.err(ws, "bad_phase", "Game not started");
+          if (c.mode !== "campaign" && c.mode !== "free") return this.err(ws, "bad_config", "mode must be campaign or free");
+          if (c.mode === "campaign" && !isInt(c.mission, 1, CAMPAIGN_MISSIONS)) return this.err(ws, "bad_config", `mission must be 1-${CAMPAIGN_MISSIONS}`);
+          if (c.mode === "free" && !isInt(c.targetDifficulty, 1, maxTarget(m.numPlayers))) return this.err(ws, "bad_config", `targetDifficulty must be 1-${maxTarget(m.numPlayers)}`);
+          m.mission = { mode: c.mode, mission: c.mode === "campaign" ? c.mission : m.mission.mission, targetDifficulty: c.mode === "free" ? c.targetDifficulty : m.mission.targetDifficulty };
+          this.pendingBot = null;
+          m.timers = m.timers.filter((t) => t.kind !== "bot" && t.kind !== "advance");
+          this.applyResult(this.startGame());
+          return;
+        }
         if (!s || s.phase !== "missionEnd") return this.err(ws, "bad_phase", "Not between missions");
         this.advance((msg as any).newTasks === true);
         return;
@@ -421,7 +454,7 @@ export class GroupRoom extends DurableObject<Env> {
     }
     m.reservations = m.reservations.filter((r) => r.playerId !== pid);
     if (seat !== null) this.seatHuman(seat, pid, name);
-    const att: Att = { hello: true, playerId: pid, name, seat };
+    const att: Att = { hello: true, playerId: pid, name, seat, canBot: msg.canBot === true };
     ws.serializeAttachment(att);
     if (m.hostId === null && seat !== null) m.hostId = pid;
 
@@ -536,6 +569,7 @@ export class GroupRoom extends DurableObject<Env> {
     const m = this.meta!;
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
     const r = createGame({ numPlayers: m.numPlayers, seed, mode: m.mission.mode, mission: m.mission.mission, targetDifficulty: m.mission.targetDifficulty });
+    if (this.state) r.state.version = this.state.version + 1; // keep versions monotonic so stale bot/client requests never match
     this.state = r.state;
     if (m.isPublic) for (const x of m.seats) if (x.kind === "bot") x.botLevel = this.newBotLevel();
     m.status = "playing";
@@ -579,11 +613,12 @@ export class GroupRoom extends DurableObject<Env> {
     const seat = this.botSeatToAct();
     const s = this.state;
     if (seat < 0 || !s) return;
-    const level = this.meta!.seats[seat].botLevel;
+    // hard and inhuman bots are computed in a player's browser (see commit); the server only runs the cheap levels
+    const level = this.meta!.seats[seat].botLevel === "easy" ? "easy" : "normal";
+    this.pendingBot = null;
     let res: ApplyResult | null = null;
     try {
-      // budgetMs caps the hard bot's rollouts (Workers free plan: ~10 ms CPU per alarm; 3 keeps rare worst cases under it).
-      res = applyAction(s, seat, chooseBotAction(viewFor(s, seat), level, Math.random, { budgetMs: 2 }));
+      res = applyAction(s, seat, chooseBotAction(viewFor(s, seat), level, Math.random));
     } catch (e) {
       console.error("bot action failed, falling back", e);
       try {
@@ -592,6 +627,42 @@ export class GroupRoom extends DurableObject<Env> {
       } catch (e2) { console.error("bot fallback failed", e2); }
     }
     if (res) this.applyResult(res);
+  }
+
+  // ------------------------------------------------------------ delegated bots
+
+  /** A connected human who can compute bot moves: prefers the previous driver. */
+  private pickDriver(): { ws: WebSocket; pid: string } | null {
+    const m = this.meta!;
+    const cands: { ws: WebSocket; pid: string; seat: number }[] = [];
+    for (const w of this.openSockets()) {
+      const a = this.att(w);
+      if (!a.hello || !a.canBot || a.seat === null) continue;
+      const seat = m.seats[a.seat];
+      if (!seat || seat.kind !== "human" || seat.away || seat.playerId !== a.playerId) continue;
+      cands.push({ ws: w, pid: a.playerId, seat: a.seat });
+    }
+    if (cands.length === 0) return null;
+    const prev = cands.find((c) => c.pid === this.lastDriver);
+    return prev ?? cands.sort((x, y) => x.seat - y.seat)[0];
+  }
+
+  private acceptBotAction(a: Att, msg: { seat: unknown; action: unknown; version: unknown }) {
+    const s = this.state, m = this.meta!;
+    const p = this.pendingBot;
+    try {
+      if (!s || !p || m.status !== "playing") return;
+      if (p.pid !== a.playerId || p.seat !== msg.seat || p.v !== msg.version || s.version !== p.v) return;
+      if (m.seats[p.seat]?.kind !== "bot" || !seatsToAct(s).includes(p.seat)) return;
+      const action = parseAction(msg.action);
+      if (!action) return;
+      const res = applyAction(s, p.seat, action);
+      this.pendingBot = null;
+      this.lastActorWasBot = true;
+      this.applyResult(res);
+    } catch (e) {
+      console.log("botAction ignored", e);
+    }
   }
 
   // ------------------------------------------------------------ timers
@@ -638,13 +709,20 @@ export class GroupRoom extends DurableObject<Env> {
       if (this.botSeatToAct() >= 0) {
         if (keepBot) this.addTimer(keepBot);
         else {
-          const delay = botDelayMs(this.lastEvents, this.lastActorWasBot);
-          this.addTimer({ kind: "bot", at: now + delay, v: s!.version });
-        }
-        // Deliberate one-off push: never let the first bot move start while a human is still watching the deal.
-        if (this.freshDeal() && this.dealHoldUntil > now) {
-          const bt = m.timers.find((t) => t.kind === "bot");
-          if (bt && bt.at < this.dealHoldUntil) bt.at = this.dealHoldUntil;
+          let delay = botDelayMs(this.lastEvents, this.lastActorWasBot);
+          // Deliberate one-off push: never let the first bot move start while a human is still watching the deal.
+          if (this.freshDeal() && this.dealHoldUntil > now) delay = Math.max(delay, this.dealHoldUntil - now);
+          const seat = this.botSeatToAct();
+          const level = m.seats[seat].botLevel;
+          const driver = level === "hard" || level === "inhuman" ? this.pickDriver() : null;
+          let at = now + delay;
+          if (driver) {
+            this.lastDriver = driver.pid;
+            this.pendingBot = { seat, v: s!.version, pid: driver.pid };
+            this.send(driver.ws, { t: "botTurn", seat, level, view: viewFor(s!, seat), delayMs: Math.round(delay) });
+            at += CLIENT_BOT_BUDGET_MS[level as "hard" | "inhuman"] + 4000; // fallback if the browser never answers
+          }
+          this.addTimer({ kind: "bot", at, v: s!.version });
         }
       }
     } else if (!m.timers.some((t) => t.kind === "idle")) {
@@ -732,12 +810,11 @@ export class GroupRoom extends DurableObject<Env> {
 
   private async destroy() {
     const code = this.meta!.code;
-    const wasPublic = this.meta!.isPublic;
     this.meta = null;
     this.state = null;
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
-    if (wasPublic) {
+    {
       try { await this.env.GROUP_LOBBY.get(this.env.GROUP_LOBBY.idFromName("lobby")).remove(code); } catch { /* ignore */ }
     }
   }
@@ -820,7 +897,8 @@ export class GroupRoom extends DurableObject<Env> {
 
   private reportLobby() {
     const m = this.meta;
-    if (!m || !m.isPublic) return;
+    // Private rooms report too (for the hub's player count); the lobby never quick-plays into them.
+    if (!m) return;
     const now = Date.now();
     const botSeats = m.seats.filter((s) => s.kind === "bot").length;
     const reserved = m.reservations.filter((r) => r.expires > now).length;
@@ -833,6 +911,7 @@ export class GroupRoom extends DurableObject<Env> {
       openSeats: Math.max(0, botSeats - reserved),
       online: m.seats.filter((x) => x.kind === "human" && !!x.playerId && this.hasOpenSocket(x.playerId)).length,
       updatedAt: now,
+      isPublic: m.isPublic,
     };
     this.ctx.waitUntil(
       this.env.GROUP_LOBBY.get(this.env.GROUP_LOBBY.idFromName("lobby")).update(summary).catch((e) => console.error("lobby update failed", e)),

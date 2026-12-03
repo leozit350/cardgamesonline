@@ -9,8 +9,16 @@ import type { Action, PlayerView, Card } from "./types";
 import { RACK_SIZE } from "./playerCounts";
 import { isFrame0, prefixLength } from "./rules";
 import { canDrawDeck } from "./game";
+import { chooseInhuman } from "./botInhuman";
 
-export type BotLevel = "easy" | "normal" | "hard";
+export type BotLevel = "easy" | "normal" | "hard" | "inhuman";
+
+export interface BotOptions {
+  /** Wall-clock budget for the search levels (inhuman). */
+  budgetMs?: number;
+  /** Cap on sampled futures per decision (keeps tests quick regardless of the clock). */
+  maxSamples?: number;
+}
 
 const WIN = 1e6;
 
@@ -75,7 +83,8 @@ function bestPlacement(frame: readonly Card[], card: Card, cur: number, maxCard:
   return best;
 }
 
-export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => number = Math.random): Action {
+export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => number = Math.random, opts: BotOptions = {}): Action {
+  if (level === "inhuman") return chooseInhuman(view, rng, opts);
   const seat = view.viewer;
   const me = seat === null ? null : view.seats[seat];
   if (seat === null || !me || !me.frame) throw new Error("bot needs a seated view");

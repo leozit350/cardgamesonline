@@ -1,3 +1,4 @@
+import { LevelSelect } from "../../../shared/SeatLevels";
 import { SUPPORTED_PLAYER_COUNTS } from "@cgo/frame-0-engine";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useRerender } from "../../../shared/hooks";
@@ -58,7 +59,9 @@ export function RoomPage({ code }: { code: string }) {
             <li key={s.seat} class={me === s.seat ? "me" : ""}>
               <span class={`f0-dot ${s.kind === "human" && !s.connected ? "off" : ""}`} />
               <span class="f0-seat-name">{s.name}{me === s.seat && " (you)"}</span>
-              <span class="f0-badge">{s.kind === "bot" ? `bot${s.botLevel ? ` · ${cap(s.botLevel)}` : ""}` : s.connected ? "human" : "away"}</span>
+              {s.kind === "bot" && host && !room.isPublic && s.botLevel
+                ? <><span class="f0-badge">bot</span><LevelSelect value={s.botLevel} label={`${s.name} difficulty`} onChange={(l) => g.seatLevel(s.seat, l)} /></>
+                : <span class="f0-badge">{s.kind === "bot" ? `bot${s.botLevel ? ` · ${cap(s.botLevel)}` : ""}` : s.connected ? "human" : "away"}</span>}
               {s.kind === "human" && room.hostId && room.hostId === getPlayerId() && me === s.seat && <span class="f0-badge ok">host</span>}
               {s.kind === "bot" && me === null && <button class="btn small" onClick={() => g.sit(s.seat)}>Sit here</button>}
               {s.kind === "bot" && me !== null && me !== s.seat && <button class="btn small ghost" onClick={() => g.sit(s.seat)}>Move here</button>}
@@ -74,16 +77,16 @@ export function RoomPage({ code }: { code: string }) {
                 {SUPPORTED_PLAYER_COUNTS.map((n) => <button key={n} role="radio" aria-checked={room.numPlayers === n} class={room.numPlayers === n ? "on" : ""} onClick={() => g.config(n)}>{n}</button>)}
               </div>
             </div>
-            {!room.isPublic && room.botLevel && <div class="row"><span>Bot difficulty</span>
+            {!room.isPublic && room.botLevel && <div class="row"><span>All bots</span>
               <div class="seg" role="radiogroup" aria-label="Bot difficulty">
-                {(["easy", "normal", "hard"] as const).map((l) => <button key={l} role="radio" aria-checked={room.botLevel === l} class={room.botLevel === l ? "on" : ""} onClick={() => g.config(undefined, l)}>{cap(l)}</button>)}
+                {(["easy", "normal", "hard", "inhuman"] as const).map((l) => <button key={l} role="radio" aria-checked={g.botLevel === l} class={g.botLevel === l ? "on" : ""} onClick={() => g.config(undefined, l)}>{cap(l)}</button>)}
               </div>
             </div>}
             <button class="btn primary big" onClick={() => g.start()}>Start game</button>
             <p class="hint">Empty seats are filled by bots.</p>
           </div>
         ) : (
-          <p class="muted">{room.botLevel ? `Bot difficulty: ${cap(room.botLevel)}. ` : ""}{room.hostId ? "Waiting for the host to start…" : "Waiting for the game to start…"}{room.isPublic && " Public rooms also start automatically shortly after the first player sits."}</p>
+          <p class="muted">{room.hostId ? "Waiting for the host to start…" : "Waiting for the game to start…"}{room.isPublic && " Public rooms also start automatically shortly after the first player sits."}</p>
         )}
         {g.lastError && <p class="error" role="alert">{g.lastError}</p>}
         {!g.connected && <p class="hint">Reconnecting…</p>}

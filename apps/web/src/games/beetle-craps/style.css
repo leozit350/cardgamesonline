@@ -207,3 +207,6 @@
   .bc-panel { padding: 12px; }
 }
 @media (max-height: 700px) and (min-width: 700px) { .bc-opps { height: 132px; } .bc-act { height: 80px; } .bc-p1 { font-size: .85rem; } .bc-stage { --tw: clamp(44px, 9vw, 64px); } }
+
+.bc-opp-tags .lvl-select { height: 16px; font-size: .6rem; padding: 0; line-height: 1; }
+@media (max-width: 699px) { .bc-opp-tags .lvl-select { height: 13px; font-size: .5rem; } }

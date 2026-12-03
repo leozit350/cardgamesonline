@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { ANIM_MS, SUPPORTED_PLAYER_COUNTS, botDelayMs, isPlayerCount, apply as applyAction, chooseBotAction, newGame as createGame, legalActions, nextRound as startNextRound, viewFor } from "@cgo/bazaar-run-engine";
+import { ANIM_MS, SUPPORTED_PLAYER_COUNTS, botDelayMs, isPlayerCount, apply as applyAction, CLIENT_BOT_BUDGET_MS, chooseBotAction, newGame as createGame, legalActions, nextRound as startNextRound, viewFor } from "@cgo/bazaar-run-engine";
 import type { BotLevel, Good, PlayerCount, Action, ApplyResult, ClientMsg, GameEvent, GameState, RoomInfo, SeatInfo, ServerMsg } from "@cgo/bazaar-run-engine";
 import type { Env } from "../env";
 import type { LobbySummary } from "./lobby";
@@ -19,7 +19,7 @@ interface SeatRec {
   name: string;
   /** Human's id. Kept while a bot holds the seat after a disconnect takeover, so they can reclaim it. */
   playerId: string | null;
-  botLevel: "easy" | "normal" | "hard";
+  botLevel: BotLevel;
   /** Private rooms: this human passed the away timeout (AFK or disconnected); others may continue without them. */
   away?: boolean;
 }
@@ -40,7 +40,10 @@ interface Meta {
   timers: Timer[];
   nextVotes: number[];
 }
-interface Att { hello: boolean; playerId: string; name: string; seat: number | null }
+interface Att { hello: boolean; playerId: string; name: string; seat: number | null; canBot?: boolean }
+
+/** Levels whose moves are computed by a connected player's browser; the server itself only ever plays easy/normal. */
+const isDelegated = (level: BotLevel): level is "hard" | "inhuman" => level === "hard" || level === "inhuman";
 
 export interface InitOpts {
   code: string;
@@ -95,6 +98,9 @@ export class BazaarRoom extends DurableObject<Env> {
   /** What the clients are animating now; sets how long bots wait (not persisted: falls back to a default beat). */
   private lastEvents: GameEvent[] | null = null;
   private lastActorWasBot = false;
+  /** Delegated bot move in flight (memory only; the fallback timer covers a restart). */
+  private pendingBot: { seat: number; v: number; pid: string } | null = null;
+  private lastDriver: string | null = null;
   /** A human just arrived at a round nobody has played in yet: no bot moves before this time (the deal animation plays first). */
   private dealHoldUntil = 0;
 
@@ -224,6 +230,7 @@ export class BazaarRoom extends DurableObject<Env> {
     if (msg.t === "ping") return this.send(ws, { t: "pong" });
     if (msg.t === "hello") return this.hello(ws, a, msg);
     if (!a.hello) return this.err(ws, "hello_required", "Send hello first");
+    if (msg.t === "botAction") return this.botAction(ws, a, msg);
 
     switch (msg.t) {
       case "sit": {
@@ -262,7 +269,7 @@ export class BazaarRoom extends DurableObject<Env> {
         }
         if (n === undefined && lv === undefined) return this.err(ws, "bad_config", "Nothing to change");
         if (n !== undefined && !isPlayerCount(n)) return this.err(ws, "bad_config", `numPlayers must be one of ${SUPPORTED_PLAYER_COUNTS.join(", ")}`);
-        if (lv !== undefined && lv !== "easy" && lv !== "normal" && lv !== "hard") return this.err(ws, "bad_config", "botLevel must be easy, normal or hard");
+        if (lv !== undefined && lv !== "easy" && lv !== "normal" && lv !== "hard" && lv !== "inhuman") return this.err(ws, "bad_config", "botLevel must be easy, normal, hard or inhuman");
         if (n !== undefined && !this.resize(n)) return this.err(ws, "too_many_players", "Too many players seated for that size");
         if (lv !== undefined) { m.botLevel = lv; for (const x of m.seats) if (x.kind === "bot") x.botLevel = lv; }
         this.afterSeatChange();
@@ -398,7 +405,7 @@ export class BazaarRoom extends DurableObject<Env> {
     }
     m.reservations = m.reservations.filter((r) => r.playerId !== pid);
     if (seat !== null) this.seatHuman(seat, pid, name);
-    const att: Att = { hello: true, playerId: pid, name, seat };
+    const att: Att = { hello: true, playerId: pid, name, seat, canBot: msg.canBot === true };
     ws.serializeAttachment(att);
     if (m.hostId === null && seat !== null) m.hostId = pid;
 
@@ -560,9 +567,11 @@ export class BazaarRoom extends DurableObject<Env> {
     const s = this.state;
     if (seat < 0 || !s) return;
     const level = this.meta!.seats[seat].botLevel;
+    const serverLevel: BotLevel = level === "easy" ? "easy" : "normal"; // hard/inhuman are delegated; this is only the fallback
+    this.pendingBot = null;
     let res: ApplyResult | null = null;
     try {
-      res = applyAction(s, seat, chooseBotAction(viewFor(s, seat), level));
+      res = applyAction(s, seat, chooseBotAction(viewFor(s, seat), serverLevel));
     } catch (e) {
       console.error("bot action failed, falling back", e);
       try { res = applyAction(s, seat, legalActions(s, seat)[0]); } catch (e2) { console.error("bot fallback failed", e2); }
@@ -611,11 +620,10 @@ export class BazaarRoom extends DurableObject<Env> {
         else {
           const delay = botDelayMs(this.lastEvents, this.lastActorWasBot);
           this.addTimer({ kind: "bot", at: now + delay, v: s!.version });
-        }
-        // Deliberate one-off push: never let the first bot move start while a human is still watching the deal.
-        if (s && s.phase === "play" && s.turnsThisRound === 0 && this.dealHoldUntil > now) {
-          const bt = m.timers.find((t) => t.kind === "bot");
-          if (bt && bt.at < this.dealHoldUntil) bt.at = this.dealHoldUntil;
+          // Deliberate one-off push: never let the first bot move start while a human is still watching the deal.
+          const bt = m.timers[m.timers.length - 1];
+          if (s && s.phase === "play" && s.turnsThisRound === 0 && this.dealHoldUntil > now && bt.at < this.dealHoldUntil) bt.at = this.dealHoldUntil;
+          this.delegateBot(bt, now);
         }
       }
     } else if (!m.timers.some((t) => t.kind === "idle")) {
@@ -624,6 +632,61 @@ export class BazaarRoom extends DurableObject<Env> {
     await this.ctx.storage.put({ meta: m, state: this.state });
     if (m.timers.length) await this.ctx.storage.setAlarm(Math.min(...m.timers.map((t) => t.at)));
     else await this.ctx.storage.deleteAlarm();
+  }
+
+  /** If the acting bot's level is delegated and a browser can compute it, ask that browser and push the fallback timer back. */
+  private delegateBot(bt: Timer, now: number) {
+    const s = this.state, m = this.meta;
+    this.pendingBot = null;
+    if (!s || !m) return;
+    const seat = this.botSeatToAct();
+    if (seat < 0) return;
+    const level = m.seats[seat].botLevel;
+    if (!isDelegated(level)) return;
+    const driver = this.pickDriver();
+    if (!driver) return;
+    const delayMs = Math.max(0, bt.at - now);
+    this.pendingBot = { seat, v: s.version, pid: this.att(driver).playerId };
+    this.lastDriver = this.pendingBot.pid;
+    bt.at = now + delayMs + CLIENT_BOT_BUDGET_MS[level] + 4000;
+    this.send(driver, { t: "botTurn", seat, level, view: viewFor(s, seat), delayMs });
+  }
+
+  /** A connected, capable, seated, present human: the previous driver if still eligible, else the lowest seat. */
+  private pickDriver(): WebSocket | null {
+    const m = this.meta!;
+    const ok: { ws: WebSocket; seat: number; pid: string }[] = [];
+    for (const w of this.openSockets()) {
+      const a = this.att(w);
+      if (!a.hello || !a.canBot || a.seat === null) continue;
+      const rec = m.seats[a.seat];
+      if (!rec || rec.kind !== "human" || rec.away || rec.playerId !== a.playerId) continue;
+      ok.push({ ws: w, seat: a.seat, pid: a.playerId });
+    }
+    if (ok.length === 0) return null;
+    const prev = ok.find((o) => o.pid === this.lastDriver);
+    if (prev) return prev.ws;
+    ok.sort((x, y) => x.seat - y.seat);
+    return ok[0].ws;
+  }
+
+  /** A delegated bot move arrives from the driver's browser. Anything off is ignored; the fallback timer will play the move. */
+  private async botAction(ws: WebSocket, a: Att, msg: ClientMsg & { t: "botAction" }) {
+    const p = this.pendingBot, s = this.state;
+    if (!p || !s || p.pid !== a.playerId || msg.seat !== p.seat || msg.version !== s.version || p.v !== s.version) return;
+    if (this.botSeatToAct() !== p.seat) return;
+    let res: ApplyResult;
+    try {
+      res = applyAction(s, p.seat, msg.action);
+    } catch (e) {
+      console.log("delegated bot action rejected", (e as Error).message);
+      return;
+    }
+    this.pendingBot = null;
+    this.meta!.timers = this.meta!.timers.filter((t) => t.kind !== "bot");
+    this.applyResult(res);
+    this.lastActorWasBot = true;
+    await this.commit();
   }
 
   /** Seat that must act right now (one action per turn). */
@@ -704,12 +767,11 @@ export class BazaarRoom extends DurableObject<Env> {
 
   private async destroy() {
     const code = this.meta!.code;
-    const wasPublic = this.meta!.isPublic;
     this.meta = null;
     this.state = null;
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
-    if (wasPublic) {
+    {
       try { await this.env.BAZAAR_LOBBY.get(this.env.BAZAAR_LOBBY.idFromName("lobby")).remove(code); } catch { /* ignore */ }
     }
   }
@@ -792,7 +854,8 @@ export class BazaarRoom extends DurableObject<Env> {
 
   private reportLobby() {
     const m = this.meta;
-    if (!m || !m.isPublic) return;
+    // Private rooms report too (for the hub's player count); the lobby never quick-plays into them.
+    if (!m) return;
     const now = Date.now();
     const botSeats = m.seats.filter((s) => s.kind === "bot").length;
     const reserved = m.reservations.filter((r) => r.expires > now).length;
@@ -805,6 +868,7 @@ export class BazaarRoom extends DurableObject<Env> {
       openSeats: m.status === "finished" ? 0 : Math.max(0, botSeats - reserved),
       online: m.seats.filter((x) => x.kind === "human" && !!x.playerId && this.hasOpenSocket(x.playerId)).length,
       updatedAt: now,
+      isPublic: m.isPublic,
     };
     this.ctx.waitUntil(
       this.env.BAZAAR_LOBBY.get(this.env.BAZAAR_LOBBY.idFromName("lobby")).update(summary).catch((e) => console.error("lobby update failed", e)),

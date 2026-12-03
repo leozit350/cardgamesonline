@@ -33,5 +33,6 @@ export function viewFor(state: GameState, seat: number | null): PlayerView {
     seats,
     roundEnder: state.roundEnder,
     version: state.version,
+    ...(state.capturedIds ? { capturedIds: state.capturedIds.slice() } : {}),
   };
 }

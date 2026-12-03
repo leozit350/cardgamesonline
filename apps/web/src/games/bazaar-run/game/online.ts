@@ -1,4 +1,5 @@
-import type { Action, BotLevel, ClientMsg, PlayerView, RoomInfo, SeatInfo, ServerMsg } from "@cgo/bazaar-run-engine";
+import { CLIENT_BOT_BUDGET_MS, type Action, type BotLevel, ClientMsg, PlayerView, RoomInfo, SeatInfo, ServerMsg } from "@cgo/bazaar-run-engine";
+import { BotRunner } from "../../../shared/botRunner";
 import { Connection } from "../../../shared/net";
 import { getName, getPlayerId } from "../../../shared/playerId";
 import { Emitter, type GameController, type Update } from "./controller";
@@ -15,11 +16,15 @@ export class OnlineGame extends Emitter implements GameController {
   canReclaim = false;
   /** When the last room message arrived (afkInMs is relative to it). */
   roomAt = 0;
+  private runner: BotRunner<PlayerView, Action, BotLevel> | null = null;
+  /** Latest delegated bot request; older answers are dropped. */
+  private botSeq = 0;
+  private disposed = false;
   private conn: Connection<ServerMsg, ClientMsg>;
 
   constructor(public code: string) {
     super();
-    this.conn = new Connection<ServerMsg, ClientMsg>(`/api/bazaar-run/rooms/${encodeURIComponent(code)}/ws`, () => ({ t: "hello", playerId: getPlayerId(), name: getName() }), (m) => this.onMsg(m), (s) => {
+    this.conn = new Connection<ServerMsg, ClientMsg>(`/api/bazaar-run/rooms/${encodeURIComponent(code)}/ws`, () => ({ t: "hello", playerId: getPlayerId(), name: getName(), canBot: true }), (m) => this.onMsg(m), (s) => {
       this.connected = s === "open";
       this.emit();
     });
@@ -46,6 +51,9 @@ export class OnlineGame extends Emitter implements GameController {
         if (m.view.viewer !== null) this.mySeat = m.view.viewer;
         this.queue.push({ view: m.view, events: m.events });
         break;
+      case "botTurn":
+        this.botTurn(m);
+        return;
       case "error":
         // A stale action is simply dropped: the server resends the current state right after.
         if (m.code !== "stale") {
@@ -58,6 +66,22 @@ export class OnlineGame extends Emitter implements GameController {
         return;
     }
     this.emit();
+  }
+
+  /** The server delegated a hard/inhuman bot move to this browser: compute off-thread, answer after the delay. Never touches the player's own view. */
+  private botTurn(m: Extract<ServerMsg, { t: "botTurn" }>) {
+    const seq = ++this.botSeq;
+    const at = Date.now() + m.delayMs;
+    const level = m.level as "hard" | "inhuman";
+    this.runner ??= new BotRunner<PlayerView, Action, BotLevel>(() => new Worker(new URL("./bot.worker.ts", import.meta.url), { type: "module" }));
+    this.runner.choose(m.view, level, CLIENT_BOT_BUDGET_MS[level]).then((action) => {
+      const wait = Math.max(0, at - Date.now());
+      setTimeout(() => {
+        if (seq !== this.botSeq || this.disposed) return;
+        if (this.view && this.view.version > m.view.version) return;
+        this.conn.send({ t: "botAction", seat: m.seat, action, version: m.view.version });
+      }, wait);
+    }).catch(() => {});
   }
 
   sit(seat: number) { this.conn.send({ t: "sit", seat }); }
@@ -74,5 +98,5 @@ export class OnlineGame extends Emitter implements GameController {
   send(action: Action) { return this.conn.send({ t: "action", action, version: this.view?.version ?? 0 }); }
   nextRound() { this.conn.send({ t: "nextRound" }); }
   rematch() { this.conn.send({ t: "rematch" }); }
-  dispose() { this.conn.close(); }
+  dispose() { this.disposed = true; this.botSeq++; this.runner?.dispose(); this.conn.close(); }
 }

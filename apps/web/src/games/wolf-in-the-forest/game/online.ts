@@ -1,6 +1,8 @@
+import { CLIENT_BOT_BUDGET_MS } from "@cgo/wolf-in-the-forest-engine";
 import type { Action, BotLevel, ClientMsg, PlayerView, RoomInfo, SeatInfo, ServerMsg } from "@cgo/wolf-in-the-forest-engine";
 import { Connection } from "../../../shared/net";
 import { getName, getPlayerId } from "../../../shared/playerId";
+import { BotRunner } from "../../../shared/botRunner";
 import { Emitter, type GameController, type Update } from "./controller";
 
 export class OnlineGame extends Emitter implements GameController {
@@ -16,10 +18,12 @@ export class OnlineGame extends Emitter implements GameController {
   /** When the last room message arrived (afkInMs is relative to it). */
   roomAt = 0;
   private conn: Connection<ServerMsg, ClientMsg>;
+  private runner = new BotRunner<PlayerView, Action, BotLevel>(() => new Worker(new URL("./bot.worker.ts", import.meta.url), { type: "module" }));
+  private botJob = 0;
 
   constructor(public code: string) {
     super();
-    this.conn = new Connection<ServerMsg, ClientMsg>(`/api/wolf-in-the-forest/rooms/${encodeURIComponent(code)}/ws`, () => ({ t: "hello", playerId: getPlayerId(), name: getName() }), (m) => this.onMsg(m), (s) => {
+    this.conn = new Connection<ServerMsg, ClientMsg>(`/api/wolf-in-the-forest/rooms/${encodeURIComponent(code)}/ws`, () => ({ t: "hello", playerId: getPlayerId(), name: getName(), canBot: true }), (m) => this.onMsg(m), (s) => {
       this.connected = s === "open";
       this.emit();
     });
@@ -53,11 +57,28 @@ export class OnlineGame extends Emitter implements GameController {
           setTimeout(() => { if (this.lastError === m.message) { this.lastError = null; this.emit(); } }, 4000);
         }
         break;
+      case "botTurn":
+        this.runBotTurn(m);
+        return;
       case "chat":
       case "pong":
         return;
     }
     this.emit();
+  }
+
+  /** The server delegated a hard / inhuman bot move to this browser: compute it off-thread, wait out the animation beat, answer. */
+  private runBotTurn(m: Extract<ServerMsg, { t: "botTurn" }>) {
+    const job = ++this.botJob;
+    const at = Date.now() + m.delayMs;
+    const level = m.level === "inhuman" ? "inhuman" : "hard";
+    this.runner.choose(m.view, m.level, CLIENT_BOT_BUDGET_MS[level]).then((action) => {
+      if (job !== this.botJob) return;
+      setTimeout(() => {
+        if (job !== this.botJob || (this.view && this.view.version > m.view.version)) return;
+        this.conn.send({ t: "botAction", seat: m.seat, action, version: m.view.version });
+      }, Math.max(0, at - Date.now()));
+    }, () => { /* the server falls back to a simple bot */ });
   }
 
   sit(seat: number) { this.conn.send({ t: "sit", seat }); }
@@ -74,5 +95,5 @@ export class OnlineGame extends Emitter implements GameController {
   send(action: Action) { return this.conn.send({ t: "action", action, version: this.view?.version ?? 0 }); }
   nextRound() { this.conn.send({ t: "nextRound" }); }
   rematch() { this.conn.send({ t: "rematch" }); }
-  dispose() { this.conn.close(); }
+  dispose() { this.botJob++; this.runner.dispose(); this.conn.close(); }
 }

@@ -6,9 +6,9 @@ import { go } from "../../../shared/nav";
 import { HOME } from "../routes";
 import { Table } from "./Table";
 
-export function SoloPage({ n, level }: { n: PlayerCount; level: BotLevel }) {
+export function SoloPage({ n, levels }: { n: PlayerCount; levels: BotLevel[] }) {
   const ref = useRef<SoloGame | null>(null);
-  if (!ref.current) ref.current = new SoloGame(n, level);
+  if (!ref.current) ref.current = new SoloGame(n, levels);
   const g = ref.current;
   useEffect(() => { (window as unknown as { __pnp?: unknown }).__pnp = g; return () => g.dispose(); }, [g]);
   return <Table ctrl={g} onLeave={() => go(HOME)} />;

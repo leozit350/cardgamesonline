@@ -1,3 +1,4 @@
+import { LevelSelect } from "../../../shared/SeatLevels";
 import {
   ACTIONS, ACTION_KINDS, ASSASSINATE_COST, OVERTHROW_COST, ROLE_NAMES, WINDOW_MS,
   type Action, type ActionKind, type BotLevel, type GameEvent, type PlayerView, type SeatInfo,
@@ -13,7 +14,7 @@ import { CardBack, CardFace, Coin, Logo, RoleIcon, roleName } from "./Art";
 import { Presence, Spectating } from "./Presence";
 import { GameOver } from "./Results";
 
-const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard" };
+const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman" };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const raf2 = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
 
@@ -375,11 +376,16 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         <button class="btn ghost small" onClick={onLeave} aria-label="Leave game">Leave</button>
         <Logo height={24} />
         <div class="ins-round" aria-live="polite" data-testid="round-info">Turn {v.turnNo + 1}</div>
-        {level && <label class="ins-botlevel" title={ctrl.setLevel ? "Bot difficulty (applies to the bots' next move)" : "Bot difficulty"}>
-          <span>Bot</span>
-          {ctrl.setLevel
-            ? <select aria-label="Bot difficulty" value={level} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
-            : <b aria-label="Bot difficulty">{LEVEL_LABEL[level]}</b>}
+        {(level || ctrl.mixedLevels) && !ctrl.setSeatLevel && <label class="ins-botlevel" title="Bot difficulty">
+          <span>Bots</span>
+          <b aria-label="Bot difficulty">{level ? LEVEL_LABEL[level] : "Mixed"}</b>
+        </label>}
+        {ctrl.setSeatLevel && ctrl.setLevel && <label class="ins-botlevel" title="Set every bot's difficulty (or use the selector on each bot)">
+          <span>Bots</span>
+          <select aria-label="All bots difficulty" value={level ?? "mixed"} onChange={(e) => { const v = (e.target as HTMLSelectElement).value; if (v !== "mixed") ctrl.setLevel!(v as BotLevel); }}>
+            {!level && <option value="mixed" disabled>Mixed</option>}
+            {(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}
+          </select>
         </label>}
       </header>
 
@@ -404,7 +410,8 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
                 </div>
                 <div class="ins-opp-tags">
                   {!sv.alive && <span class="ins-badge out">out</span>}
-                  {sv.alive && isBot && <span class="ins-badge">bot{info?.botLevel ? <span class="ins-lv"> · {LEVEL_LABEL[info.botLevel]}</span> : null}</span>}
+                  {sv.alive && isBot && ctrl.setSeatLevel && info?.botLevel && <LevelSelect value={info.botLevel} label={`${nameOf(s, false)} difficulty`} onChange={(l) => ctrl.setSeatLevel!(s, l)} />}
+                  {sv.alive && isBot && !(ctrl.setSeatLevel && info?.botLevel) && <span class="ins-badge">bot{info?.botLevel ? <span class="ins-lv"> · {LEVEL_LABEL[info.botLevel]}</span> : null}</span>}
                   {sv.alive && away && <span class="ins-badge wait">{info?.status === "disconnected" || info?.connected === false ? "offline" : "away"}</span>}
                   {sv.alive && asked && <span class="ins-badge ask">asked</span>}
                 </div>

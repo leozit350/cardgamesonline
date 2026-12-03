@@ -21,8 +21,8 @@ function playGame(n: PlayerCount, seed: number, levels: BotLevel[]): Result {
 
 /** Loss rate of each level in mixed tables (seat assignment rotates per game). */
 function lossRates(n: PlayerCount, levels: BotLevel[], games: number): Record<BotLevel, number> {
-  const loses: Record<string, number> = { easy: 0, normal: 0, hard: 0 };
-  const seats: Record<string, number> = { easy: 0, normal: 0, hard: 0 };
+  const loses: Record<string, number> = { easy: 0, normal: 0, hard: 0, inhuman: 0 };
+  const seats: Record<string, number> = { easy: 0, normal: 0, hard: 0, inhuman: 0 };
   for (let g = 0; g < games; g++) {
     const lv = Array.from({ length: n }, (_, i) => levels[(i + g) % levels.length]);
     const r = playGame(n, 500 + g, lv);
@@ -30,7 +30,7 @@ function lossRates(n: PlayerCount, levels: BotLevel[], games: number): Record<Bo
     loses[lv[r.loser]]++;
   }
   const out = {} as Record<BotLevel, number>;
-  for (const l of ["easy", "normal", "hard"] as const) out[l] = seats[l] ? loses[l] / seats[l] : 0;
+  for (const l of ["easy", "normal", "hard", "inhuman"] as const) out[l] = seats[l] ? loses[l] / seats[l] : 0;
   return out;
 }
 
@@ -72,5 +72,33 @@ describe("bots", () => {
         expect(rates.hard).toBeLessThan(rates.easy);
       }
     }, 600_000);
+  }
+  it("inhuman plays legal full games at every player count", () => {
+    for (const n of SUPPORTED_PLAYER_COUNTS) {
+      const r = playGame(n, 21 + n, Array.from({ length: n }, (_, i) => (i % 2 ? "inhuman" : "hard") as BotLevel));
+      expect(["four", "empty"]).toContain(r.reason);
+    }
+  });
+  it("inhuman is quick with a small budget", () => {
+    const t0 = Date.now();
+    playGame(4, 9, new Array(4).fill("inhuman"));
+    if (!process.env.CI) expect(Date.now() - t0).toBeLessThan(5000);
+  });
+  if (process.env.BOT_STRENGTH) {
+    it("inhuman vs hard, seat-balanced", () => {
+      for (const n of [3, 4, 5, 6] as PlayerCount[]) {
+        const games = 1500;
+        // 1 inhuman seat among hards (rotating), so a fair share of losses is 1/n.
+        let inLoss = 0;
+        for (let g = 0; g < games; g++) {
+          const lv: BotLevel[] = new Array(n).fill("hard");
+          lv[g % n] = "inhuman";
+          const r = playGame(n, 9000 + g, lv);
+          if (lv[r.loser] === "inhuman") inLoss++;
+        }
+        (globalThis as any).process.stderr.write(`inhuman vs ${n - 1} hard (${n}p): loss ${(inLoss / games * 100).toFixed(1)}% vs fair ${(100 / n).toFixed(1)}% over ${games} games\n`);
+        expect(inLoss / games).toBeLessThan(1 / n);
+      }
+    }, 1_800_000);
   }
 });

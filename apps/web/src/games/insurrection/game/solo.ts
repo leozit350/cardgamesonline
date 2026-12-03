@@ -1,7 +1,8 @@
 import {
-  WINDOW_MS, animationMs, apply as applyAction, botDelayMs, chooseBotAction, legalActions, newGame, viewFor,
+  WINDOW_MS, animationMs, clientBudgetMs, apply as applyAction, botDelayMs, chooseBotAction, legalActions, newGame, viewFor,
   type Action, type BotLevel, type GameEvent, type GameState, type PlayerCount, type PlayerView, type SeatInfo,
 } from "@cgo/insurrection-engine";
+import { BotRunner } from "../../../shared/botRunner";
 import { getName } from "../../../shared/playerId";
 import { Emitter, type GameController, type Update } from "./controller";
 
@@ -21,15 +22,17 @@ export class SoloGame extends Emitter implements GameController {
   private winStage = -1;
   private winDeadline = 0;
   private disposed = false;
+  private runner: BotRunner<PlayerView, Action, BotLevel> | null = null;
+  private botJob = 0;
   private lastEvents: GameEvent[] = [];
   private lastActorBot = false;
   private lastWasAllow = false;
 
-  constructor(public level: BotLevel, public numPlayers: PlayerCount) {
+  constructor(levels: BotLevel[], public numPlayers: PlayerCount) {
     super();
     const names = BOT_NAMES.slice().sort(() => Math.random() - 0.5);
     this.seats = [{ seat: 0, kind: "human", name: getName(), connected: true }];
-    for (let i = 1; i < numPlayers; i++) this.seats.push({ seat: i, kind: "bot", name: "Bot " + names[i - 1], connected: true, botLevel: level });
+    for (let i = 1; i < numPlayers; i++) this.seats.push({ seat: i, kind: "bot", name: "Bot " + names[i - 1], connected: true, botLevel: levels[i - 1] ?? "normal" });
     this.startGame();
   }
 
@@ -60,9 +63,17 @@ export class SoloGame extends Emitter implements GameController {
     this.schedule();
   }
 
-  get botLevel() { return this.level; }
+  private levelOf(seat: number): BotLevel { return this.seats[seat]?.botLevel ?? "normal"; }
+  get botLevel(): BotLevel | undefined {
+    const ls = this.seats.filter((s) => s.kind === "bot").map((s) => s.botLevel!);
+    return ls.every((l) => l === ls[0]) ? ls[0] : undefined;
+  }
+  get mixedLevels() { return this.botLevel === undefined; }
+  setSeatLevel = (seat: number, l: BotLevel) => {
+    this.seats = this.seats.map((s) => (s.seat === seat && s.kind === "bot" ? { ...s, botLevel: l } : s));
+    this.emit();
+  };
   setLevel = (l: BotLevel) => {
-    this.level = l;
     this.seats = this.seats.map((s) => (s.kind === "bot" ? { ...s, botLevel: l } : s));
     this.emit();
   };
@@ -103,6 +114,23 @@ export class SoloGame extends Emitter implements GameController {
     if (seat < 0) return;
     let delay = botDelayMs(this.lastEvents, this.lastActorBot);
     if (s.phase === "window") delay = this.lastWasAllow ? 350 + Math.random() * 450 : delay + Math.random() * 900;
+    const level = this.levelOf(seat);
+    if (level === "hard" || level === "inhuman") {
+      // Strong bots think in a Web Worker, in parallel with the animation delay; the move lands at max(done, delay).
+      const job = ++this.botJob;
+      const version = s.version;
+      this.runner ??= new BotRunner<PlayerView, Action, BotLevel>(() => new Worker(new URL("./bot.worker.ts", import.meta.url), { type: "module" }));
+      const view = viewFor(s, seat);
+      const done = this.runner.choose(view, level, clientBudgetMs(level, s.phase)).catch(() => legalActions(s, seat)[0]);
+      this.botTimer = this.after(delay, () => {
+        this.botTimer = null;
+        void done.then((a) => {
+          if (this.disposed || job !== this.botJob || this.state.version !== version) return;
+          this.applyAndPublish(seat, a);
+        });
+      });
+      return;
+    }
     this.botTimer = this.after(delay, () => { this.botTimer = null; this.botAct(); });
   }
 
@@ -111,7 +139,7 @@ export class SoloGame extends Emitter implements GameController {
     if (seat < 0) return;
     const s = this.state;
     let a: Action;
-    try { a = chooseBotAction(viewFor(s, seat), this.seats[seat].botLevel ?? this.level); }
+    try { a = chooseBotAction(viewFor(s, seat), this.levelOf(seat)); }
     catch (e) { console.error("bot failed", e); a = legalActions(s, seat)[0]; }
     this.applyAndPublish(seat, a);
   }
@@ -138,5 +166,5 @@ export class SoloGame extends Emitter implements GameController {
     this.startGame();
   }
 
-  dispose() { this.disposed = true; this.timers.forEach(clearTimeout); this.timers.clear(); }
+  dispose() { this.disposed = true; this.runner?.dispose(); this.timers.forEach(clearTimeout); this.timers.clear(); }
 }

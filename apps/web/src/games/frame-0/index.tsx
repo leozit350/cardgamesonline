@@ -1,5 +1,6 @@
-import { DEFAULT_PLAYERS, isPlayerCount, type BotLevel } from "@cgo/frame-0-engine";
+import { DEFAULT_PLAYERS, isPlayerCount } from "@cgo/frame-0-engine";
 import "./style.css";
+import { parseSeatLevels } from "../../shared/SeatLevels";
 import { Home } from "./ui/Home";
 import { RoomPage } from "./ui/RoomPage";
 import { SoloPage } from "./ui/SoloPage";
@@ -9,9 +10,8 @@ export default function Frame0({ path, query }: { path: string[]; query: URLSear
   if (path[0] === "room" && path[1]) return <RoomPage key={path[1].toUpperCase()} code={path[1].toUpperCase()} />;
   if (path[0] === "solo") {
     const n = Number(query.get("n"));
-    const lv = query.get("level");
-    const level: BotLevel = lv === "easy" || lv === "hard" ? lv : "normal";
-    return <SoloPage key={query.toString()} n={isPlayerCount(n) ? n : DEFAULT_PLAYERS} level={level} />;
+    const np = isPlayerCount(n) ? n : DEFAULT_PLAYERS;
+    return <SoloPage key={query.toString()} n={np} levels={parseSeatLevels(query, np - 1)} />;
   }
   return <Home />;
 }

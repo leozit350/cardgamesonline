@@ -13,6 +13,8 @@ export interface LobbySummary {
   /** Humans with an open socket. */
   online?: number;
   updatedAt: number;
+  /** false for private rooms: counted in playersOnline, never joinable. Absent on old entries = public. */
+  isPublic?: boolean;
 }
 
 const STALE_MS = 15 * 60 * 1000;
@@ -20,8 +22,8 @@ const STALE_MS = 15 * 60 * 1000;
 /** Singleton registry of public rooms (idFromName("lobby")). */
 /** Quick play only joins rooms with a free (bot) seat and at least one connected human;
  * rooms whose humans have all left are left alone (they get cleaned up when idle). */
-function isJoinable(r: { status: string; openSeats: number; online?: number }): boolean {
-  return (r.status === "lobby" || r.status === "playing") && r.openSeats > 0 && (r.online ?? 0) > 0;
+function isJoinable(r: { status: string; openSeats: number; online?: number; isPublic?: boolean }): boolean {
+  return r.isPublic !== false && (r.status === "lobby" || r.status === "playing") && r.openSeats > 0 && (r.online ?? 0) > 0;
 }
 
 export class PredictionLobby extends DurableObject<Env> {

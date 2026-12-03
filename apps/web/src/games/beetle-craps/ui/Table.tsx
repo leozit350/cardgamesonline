@@ -1,3 +1,4 @@
+import { LevelSelect } from "../../../shared/SeatLevels";
 import { NUM_TYPES, TYPE_NAMES, type BotLevel, type GameEvent, type PlayerView, type SeatInfo, type TransitView } from "@cgo/beetle-craps-engine";
 import { createPortal } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -10,7 +11,7 @@ import { BeetleIcon, Card, CardBack, CardFace, Logo, RowTokens, kindName, kindSh
 import { Presence, Spectating } from "./Presence";
 import { GameOver } from "./Results";
 
-const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard" };
+const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman" };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const raf2 = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
 
@@ -395,11 +396,16 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         <button class="btn ghost small" onClick={onLeave} aria-label="Leave game">Leave</button>
         <Logo height={24} />
         <div class="bc-round" aria-live="polite" data-testid="round-info">Cards left <b>{v.seats.reduce((a, s) => a + s.handCount, 0)}</b></div>
-        {level && <label class="bc-botlevel" title={ctrl.setLevel ? "Bot difficulty (applies to the bot's next move)" : "Bot difficulty"}>
-          <span>Bot</span>
-          {ctrl.setLevel
-            ? <select aria-label="Bot difficulty" value={level} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
-            : <b aria-label="Bot difficulty">{LEVEL_LABEL[level]}</b>}
+        {(level || ctrl.mixedLevels) && !ctrl.setSeatLevel && <label class="bc-botlevel" title="Bot difficulty">
+          <span>Bots</span>
+          <b aria-label="Bot difficulty">{level ? LEVEL_LABEL[level] : "Mixed"}</b>
+        </label>}
+        {ctrl.setSeatLevel && ctrl.setLevel && <label class="bc-botlevel" title="Set every bot's difficulty (or use the selector on each bot)">
+          <span>Bots</span>
+          <select aria-label="All bots difficulty" value={level ?? "mixed"} onChange={(e) => { const v = (e.target as HTMLSelectElement).value; if (v !== "mixed") ctrl.setLevel!(v as BotLevel); }}>
+            {!level && <option value="mixed" disabled>Mixed</option>}
+            {(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}
+          </select>
         </label>}
       </header>
 
@@ -408,7 +414,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
           {oppSeats.map((s) => (
             <OppTile key={s} v={v} seat={s} info={names[s]} hid={hid} lag={dispLag[s] ?? 0} nameOf={nameOf} tr={stTr}
               elig={choosingTarget && eligible(s)} dim={choosingTarget && !eligible(s)} picked={target === s}
-              dropOver={drag?.over === `opp:${s}`} dropOk={!!drag && eligible(s)} onTap={() => tapOpp(s)} />
+              dropOver={drag?.over === `opp:${s}`} dropOk={!!drag && eligible(s)} onTap={() => tapOpp(s)} onLevel={ctrl.setSeatLevel} />
           ))}
         </div>
 
@@ -503,9 +509,9 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   );
 }
 
-function OppTile({ v, seat, info, hid, lag, nameOf, tr, elig, dim, picked, dropOver, dropOk, onTap }: {
+function OppTile({ v, seat, info, hid, lag, nameOf, tr, elig, dim, picked, dropOver, dropOk, onTap, onLevel }: {
   v: PlayerView; seat: number; info: SeatInfo | undefined; hid: Set<string>; lag: number; nameOf: (s: number, you?: boolean) => string; tr: TransitView | null;
-  elig: boolean; dim: boolean; picked: boolean; dropOver: boolean; dropOk: boolean; onTap: () => void;
+  elig: boolean; dim: boolean; picked: boolean; dropOver: boolean; dropOk: boolean; onTap: () => void; onLevel?: (seat: number, l: BotLevel) => void;
 }) {
   const sv = v.seats[seat];
   const isBot = info?.kind === "bot";
@@ -524,7 +530,8 @@ function OppTile({ v, seat, info, hid, lag, nameOf, tr, elig, dim, picked, dropO
         <span class="bc-ohand" data-testid={`handcount-${seat}`} aria-label={`${n} cards in hand`}><CardBack class="bc-mini-back" data-k={`oh:${seat}`} /><b>{n}</b></span>
       </div>
       <div class="bc-opp-tags">
-        {isBot && <span class="bc-badge">bot{info?.botLevel ? <span class="bc-lv"> · {LEVEL_LABEL[info.botLevel]}</span> : null}</span>}
+        {isBot && onLevel && info?.botLevel && <LevelSelect value={info.botLevel} label={`${nameOf(seat, false)} difficulty`} onChange={(l) => onLevel(seat, l)} />}
+        {isBot && !(onLevel && info?.botLevel) && <span class="bc-badge">bot{info?.botLevel ? <span class="bc-lv"> · {LEVEL_LABEL[info.botLevel]}</span> : null}</span>}
         {away && <span class="bc-badge wait">{info?.status === "disconnected" || info?.connected === false ? "offline" : "away"}</span>}
         {tr && tr.receiver === seat && <span class="bc-badge recv">{tr.peeked ? "peeked" : "has it"}</span>}
         {tr && seen && tr.receiver !== seat && <span class="bc-badge seen" title="Has looked at the card">saw it</span>}

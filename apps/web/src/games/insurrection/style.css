@@ -192,3 +192,6 @@
   .ins-me-head { height: 24px; font-size: .85rem; }
 }
 @media (max-height: 700px) and (min-width: 700px) { .ins-opps { height: 120px; } .ins-acts { height: 92px; } .ins-me { --mw: 84px; } .ins-act em { display: none; } }
+
+.ins-opp-tags .lvl-select { height: 16px; font-size: .6rem; padding: 0; line-height: 1; }
+@media (max-width: 699px) { .ins-opp-tags .lvl-select { height: 14px; font-size: .5rem; } }
