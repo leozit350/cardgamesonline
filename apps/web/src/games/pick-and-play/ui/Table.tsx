@@ -1,4 +1,5 @@
 import { useRerender } from "../../../shared/hooks";
+import { LevelSelect } from "../../../shared/SeatLevels";
 import { PLAYER_COUNT_RULES, beats, classifyShow, topValue, type Action, type BotLevel, type GameEvent, type HeldCard, type PlayerView, type SeatView } from "@pnp/engine";
 import type { CSSProperties } from "preact";
 import { createPortal } from "preact/compat";
@@ -343,7 +344,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const nOpp = order.length;
   // All opponents in one row across the top, clockwise from the player after you (left to right).
   const top = order;
-  const oppProps = (seat: number) => ({ v, seat, info: names[seat], showKnown, nameOf });
+  const oppProps = (seat: number) => ({ v, seat, info: names[seat], showKnown, nameOf, onLevel: ctrl.setSeatLevel });
 
   const turnName = v.phase === "play" ? nameOf(v.turn) : "";
   const banner = v.phase === "flip"
@@ -356,11 +357,16 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         <button class="btn ghost small" onClick={onLeave} aria-label="Leave game">Leave</button>
         <Wordmark height={26} />
         <div class="round-info" aria-live="polite" data-testid="round-info">Round {Math.min(v.round + 1, v.totalRounds)}/{v.totalRounds}</div>
-        {ctrl.botLevel && <label class="bot-level" title={ctrl.setLevel ? "Bot difficulty (applies to every bot's next move)" : "Bot difficulty"}>
+        {(ctrl.botLevel || ctrl.mixedLevels) && !ctrl.setSeatLevel && <label class="bot-level" title="Bot difficulty">
           <span>Bots</span>
-          {ctrl.setLevel
-            ? <select aria-label="Bot difficulty" value={ctrl.botLevel} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
-            : <b aria-label="Bot difficulty">{LEVEL_LABEL[ctrl.botLevel]}</b>}
+          <b aria-label="Bot difficulty">{ctrl.botLevel ? LEVEL_LABEL[ctrl.botLevel] : "Mixed"}</b>
+        </label>}
+        {ctrl.setSeatLevel && ctrl.setLevel && <label class="bot-level" title="Set every bot's difficulty (or use the selector on each bot)">
+          <span>All bots</span>
+          <select aria-label="All bots difficulty" value={ctrl.botLevel ?? "mixed"} onChange={(e) => { const v = (e.target as HTMLSelectElement).value; if (v !== "mixed") ctrl.setLevel!(v as BotLevel); }}>
+            {!ctrl.botLevel && <option value="mixed" disabled>Mixed</option>}
+            {(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}
+          </select>
         </label>}
         <label class="toggle small-toggle" title="Show the values of cards you know on opponents' card backs">
           <input type="checkbox" checked={showKnown} onChange={toggleKnown} /> <span>Memory aid</span>
@@ -452,7 +458,7 @@ function Chips({ sv, labelSS, limited }: { sv: SeatView; labelSS?: boolean; limi
 }
 
 const LEVEL_LABEL = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman" } as const;
-function Opponent({ v, seat, info, showKnown, nameOf }: { v: PlayerView; seat: number; info?: { kind: string; connected: boolean; botLevel?: BotLevel; status?: string }; showKnown: boolean; nameOf: (s: number, y?: boolean) => string }) {
+function Opponent({ v, seat, info, showKnown, nameOf, onLevel }: { v: PlayerView; seat: number; info?: { kind: string; connected: boolean; botLevel?: BotLevel; status?: string }; showKnown: boolean; nameOf: (s: number, y?: boolean) => string; onLevel?: (seat: number, l: BotLevel) => void }) {
   const sv = v.seats[seat];
   const fanRef = useRef<HTMLDivElement>(null);
   const fw = useWidth(fanRef);
@@ -468,7 +474,8 @@ function Opponent({ v, seat, info, showKnown, nameOf }: { v: PlayerView; seat: n
       <div class="opp-head">
         <span class={`dot ${info?.connected === false ? "off" : "on"}`} title={info?.connected === false ? "Disconnected" : "Connected"} />
         <span class="name">{nameOf(seat, false)}</span>
-        {isBot && <span class="badge">bot{info?.botLevel ? ` · ${LEVEL_LABEL[info.botLevel]}` : ""}</span>}
+        {isBot && onLevel && info?.botLevel && <LevelSelect value={info.botLevel} label={`${nameOf(seat, false)} difficulty`} onChange={(l) => onLevel(seat, l)} />}
+        {isBot && !(onLevel && info?.botLevel) && <span class="badge">bot{info?.botLevel ? ` · ${LEVEL_LABEL[info.botLevel]}` : ""}</span>}
         {info?.status === "away" && <span class="badge wait">away</span>}
         {v.phase === "flip" && <span class={`badge ${sv.flipDecided ? "ok" : "wait"}`}>{sv.flipDecided ? "decided" : "deciding"}</span>}
         <span class="cnt" title="Cards in hand">{sv.handSize}</span>

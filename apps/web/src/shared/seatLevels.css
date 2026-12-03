@@ -1,0 +1,7 @@
+.lvl-select { font: inherit; font-size: .85rem; border-radius: 8px; padding: 2px 4px; max-width: 100%; }
+.lvl-all { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.lvl-setup .seg { flex-wrap: nowrap; }
+.lvl-bots { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 2px 0 8px; }
+.lvl-bot { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; }
+
+.opp-head .lvl-select, .seats .lvl-select { font-size: .68rem; padding: 0 2px; height: 20px; border-radius: 6px; min-width: 0; }
