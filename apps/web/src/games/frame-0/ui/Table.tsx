@@ -471,7 +471,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
 
   const maxCard = deckSizeFor(v.numPlayers);
   const myFrame = myFrame0;
-  const ptsNow = pre === RACK_SIZE ? FRAME_0_SCORE + bonus : pre * PREFIX_POINTS;
+  const ptsNow = pre * PREFIX_POINTS; // what you'd score if someone else ended the round now (no bonus unless you call)
   const order: number[] = [];
   for (let k = me === null ? 0 : 1; k < v.numPlayers; k++) order.push(((me ?? 0) + k) % v.numPlayers);
   const turnName = v.phase === "play" ? nameOf(v.turn) : "";
@@ -581,7 +581,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
               <div class="f0-rackframe">
                 <div class="f0-rf-head">
                   <span class={`f0-me-name ${v.phase === "play" && v.turn === me ? "turn" : ""}`}>{nameOf(me, false)} · {meView.total} total</span>
-                  <span class="f0-bigpts" data-testid="inorder"><b>{ptsNow}</b> pts this round{bonus > 0 && <small>= {FRAME_0_SCORE} + {bonus} run bonus</small>}</span>
+                  <span class="f0-bigpts" data-testid="inorder"><b>{ptsNow}</b> pts this round{ordered && <small>call: {FRAME_0_SCORE}{bonus > 0 ? ` + ${bonus} run bonus` : ""}</small>}</span>
                 </div>
                 <div class="f0-rk-cap"><span>▲ high</span>{run && <span class="f0-runchip" data-testid="run-chip">Run of {run.len} · +{runBonusFor(run.len)} if you call</span>}</div>
                 <Rack cards={myFrame} seat={me} size="me" pre={pre} showPts plates hid={hid} hl={hl} gap={gap} run={run} extra={myExtra} label="Your rack, lowest slot at the bottom, highest at the top" place={{ enabled: canPlace, onPlace: (i) => { if (clickOk()) act.current.place(i); } }} />
