@@ -2,17 +2,17 @@ import { FRAME_0_SCORE, PREFIX_POINTS, prefixLength, type GameEvent, type Player
 import { useEffect, useState } from "preact/hooks";
 import type { GameController } from "../game/controller";
 import type { SoloGame } from "../game/solo";
-import { Tile } from "./Card";
+import { Rack } from "./Rack";
 
 type NameOf = (seat: number, you?: boolean) => string;
 type RoundEnd = Extract<GameEvent, { type: "roundEnd" }>;
 
-/** A row of revealed cards with the ascending prefix lit. */
-function Revealed({ frame, win }: { frame: number[]; win: boolean }) {
+/** A compact stacked rack of revealed cards with the ascending prefix lit and per-card points. */
+function Revealed({ frame, seat }: { frame: number[]; seat: number }) {
   const pre = prefixLength(frame);
   return (
     <div class="f0-rev" aria-label={`${pre} cards in order`}>
-      {frame.map((c, i) => <div key={i} class={`f0-rev-c ${i < pre ? "ord" : "out"} ${win ? "win" : ""}`}><Tile v={c} /></div>)}
+      <Rack cards={frame} seat={seat} size="res" pre={pre} showPts plates label="Final rack, lowest at the bottom" />
     </div>
   );
 }
@@ -42,7 +42,7 @@ export function RoundResults({ v, ctrl, ev, nameOf }: { v: PlayerView; ctrl: Gam
                   <b class="f0-res-score">+{score}</b>
                   <span class="f0-res-total" title="Total">{s.total} / {v.targetScore}</span>
                 </div>
-                <Revealed frame={frame} win={win} />
+                <Revealed frame={frame} seat={s.seat} />
               </li>
             );
           })}

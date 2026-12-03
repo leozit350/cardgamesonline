@@ -15,7 +15,6 @@ function dealRound(prev: GameState | null, config: GameConfig, round: number): A
     const frame = deck.splice(deck.length - RACK_SIZE, RACK_SIZE);
     players.push({
       frame,
-      framePublic: frame.map(() => false),
       roundScores: prev ? prev.players[s].roundScores.slice() : [],
     });
   }
@@ -140,7 +139,6 @@ export function apply(state: GameState, seat: number, action: Action): ApplyResu
       const fromDiscard = s.drawn.from === "discard";
       const replaced = p.frame[slot];
       p.frame[slot] = s.drawn.card;
-      p.framePublic[slot] = fromDiscard;
       s.discard.push(replaced);
       events.push({ type: "place", seat, slot, fromDiscard, card: fromDiscard ? s.drawn.card : null, replaced });
       finishTurn(s, seat, events);

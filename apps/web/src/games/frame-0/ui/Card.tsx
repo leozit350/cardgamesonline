@@ -35,20 +35,24 @@ export function canvasColor(v: number, max: number): { bg: string; bg2: string; 
 interface TileProps extends Omit<HTMLAttributes<HTMLDivElement>, "size"> {
   /** Card value; null/undefined draws the back. */
   v: number | null | undefined;
-  /** Mark as publicly known (small ring). */
-  pub?: boolean;
+  /** Running round points to show on the card's top strip (rack cards in the ascending run). */
+  pts?: number;
 }
 
-/** A card: a small canvas in a cream mat (face), or the stretcher back. Fills its parent's width, 3:4. */
-export function Tile({ v, pub, class: cls, ...rest }: TileProps) {
+/** A landscape card: a coloured canvas on a cream mat with the number in both top corners, or the stretcher back. Fills its parent's width. */
+export function Tile({ v, pts, class: cls, ...rest }: TileProps) {
   const max = useContext(MaxCardCtx);
   if (v === null || v === undefined) {
     return <div {...rest} class={`f0-tile back ${cls ?? ""}`} aria-hidden="true"><span class="f0-back-x" /></div>;
   }
   const c = canvasColor(v, max);
   return (
-    <div {...rest} class={`f0-tile face ${pub ? "pub" : ""} ${cls ?? ""}`} style={{ "--c1": c.bg2, "--c2": c.bg, "--ink": c.ink }} aria-label={`Card ${v}`}>
-      <span class="f0-canvas"><span class="f0-num">{v}</span></span>
+    <div {...rest} class={`f0-tile face ${cls ?? ""}`} style={{ "--c1": c.bg2, "--c2": c.bg, "--ink": c.ink }} aria-label={`Card ${v}`}>
+      <span class="f0-canvas">
+        <span class="f0-cn tl">{v}</span>
+        <span class="f0-cn tr">{pts !== undefined && <span class="f0-pts">{pts}<small> pts</small></span>}<span>{v}</span></span>
+        <span class="f0-num">{v}</span>
+      </span>
     </div>
   );
 }

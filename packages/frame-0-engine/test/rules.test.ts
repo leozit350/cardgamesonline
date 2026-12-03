@@ -65,7 +65,6 @@ describe("turn legality", () => {
     expect(r1.state.drawn).toEqual({ card: top, from: "discard" });
     const r2 = apply(r1.state, 0, { type: "place", slot: 3 });
     expect(r2.state.players[0].frame[3]).toBe(top);
-    expect(r2.state.players[0].framePublic[3]).toBe(true);
     expect(r2.state.discard).toEqual([old]);
     expect(r2.state.turn).toBe(1);
     expect(r2.state.step).toBe("draw");
@@ -79,7 +78,6 @@ describe("turn legality", () => {
     expect(a.events).toEqual([{ type: "draw", seat: 0, from: "deck" }]);
     const placed = apply(a.state, 0, { type: "place", slot: 0 });
     expect(placed.state.players[0].frame[0]).toBe(next);
-    expect(placed.state.players[0].framePublic[0]).toBe(false);
     expect(placed.events[0]).toMatchObject({ type: "place", fromDiscard: false, card: null });
     const disc = apply(a.state, 0, { type: "discard" });
     expect(disc.state.discard[disc.state.discard.length - 1]).toBe(next);
@@ -224,7 +222,7 @@ describe("Frame-0 and scoring", () => {
 });
 
 describe("views", () => {
-  it("hides deck-drawn card and hidden slots from opponents, shows public ones", () => {
+  it("hides deck-drawn card and every opponent slot, even cards taken from the discard pile", () => {
     const s0 = fresh(3);
     const dr = apply(s0, 0, { type: "draw", from: "deck" }).state;
     const drawn = dr.drawn!.card;
@@ -234,27 +232,19 @@ describe("views", () => {
     expect(JSON.stringify(viewFor(dr, 1))).not.toContain(`"card":${drawn},`);
     const own = viewFor(dr, 0);
     expect(own.seats[0].frame).toEqual(dr.players[0].frame);
-    expect(own.seats[0].slots).toBeNull();
     const opp = viewFor(dr, 1);
     expect(opp.seats[0].frame).toBeNull();
-    expect(opp.seats[0].slots!.every((x) => x.known === null)).toBe(true);
+    expect("slots" in opp.seats[0]).toBe(false);
     expect(opp.seats[1].frame).toEqual(dr.players[1].frame);
-    // discard-drawn card is public to all
+    // a discard-drawn card is public while held, but once placed no slot of the frame is visible to others
     const dd = apply(s0, 0, { type: "draw", from: "discard" }).state;
     expect(viewFor(dd, 1).drawn).toEqual({ from: "discard", card: dd.drawn!.card });
     const placed = apply(dd, 0, { type: "place", slot: 4 }).state;
-    const v = viewFor(placed, 2);
-    expect(v.seats[0].slots![4].known).toBe(placed.players[0].frame[4]);
-    expect(v.seats[0].slots!.filter((x) => x.known !== null)).toHaveLength(1);
-    // a hidden deck placement overwrites public knowledge
-    const d2 = apply(placed, 1, { type: "draw", from: "deck" }).state;
-    const p2 = apply(d2, 1, { type: "discard" }).state;
-    const d3 = apply(p2, 2, { type: "draw", from: "deck" }).state;
-    const p3 = apply(d3, 2, { type: "discard" }).state;
-    const d4 = apply(p3, 0, { type: "draw", from: "deck" }).state;
-    const p4 = apply(d4, 0, { type: "place", slot: 4 }).state;
-    expect(viewFor(p4, 1).seats[0].slots![4].known).toBeNull();
-    expect(viewFor(p4, 1).discardTop).toBe(placed.players[0].frame[4]);
+    for (const viewer of [1, 2, null]) {
+      const v = viewFor(placed, viewer);
+      expect(v.seats[0].frame).toBeNull();
+      expect(JSON.stringify(v.seats[0])).not.toContain(`${placed.players[0].frame[4]},`);
+    }
   });
   it("reveals all frames after the round", () => {
     const s = { ...fresh(2), phase: "roundEnd" as const };

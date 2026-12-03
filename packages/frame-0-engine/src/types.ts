@@ -19,8 +19,6 @@ export interface GameConfig {
 export interface PlayerState {
   /** Slot 0 = lowest position ... slot 9 = highest. Goal: strictly ascending. */
   frame: Card[];
-  /** framePublic[i]: the card in slot i entered from the discard pile, so everyone knows it. */
-  framePublic: boolean[];
   roundScores: number[]; // score of each finished round
 }
 
@@ -79,17 +77,10 @@ export interface ApplyResult {
   events: GameEvent[];
 }
 
-/** What one seat knows about another seat's frame slot. */
-export interface SlotView {
-  known: Card | null; // value if public, else null
-}
-
 export interface SeatView {
   seat: number;
-  /** Own frame, or every frame once the round is over; otherwise null. */
+  /** Own frame, or every frame once the round is over; otherwise null (opponents' frames are never visible during play). */
   frame: Card[] | null;
-  /** Opponents' slots (public knowledge only) while their frame is hidden; null when `frame` is set. */
-  slots: SlotView[] | null;
   roundScores: number[];
   total: number;
 }

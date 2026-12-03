@@ -1,5 +1,5 @@
 import {
-  ANIM_MS, RACK_SIZE, PREFIX_POINTS, canDrawDeck, deckSizeFor, prefixLength,
+  ANIM_MS, FRAME_0_SCORE, RACK_SIZE, PREFIX_POINTS, canDrawDeck, deckSizeFor, prefixLength,
   type BotLevel, type GameEvent, type PlayerView, type SeatView,
 } from "@cgo/frame-0-engine";
 import { createPortal } from "preact/compat";
@@ -9,6 +9,7 @@ import type { GameController } from "../game/controller";
 import type { OnlineGame } from "../game/online";
 import { useRerender } from "../../../shared/hooks";
 import { Logo, MaxCardCtx, Tile } from "./Card";
+import { Rack } from "./Rack";
 import { Presence, Spectating } from "./Presence";
 import { GameOver, RoundResults } from "./Results";
 
@@ -16,7 +17,8 @@ type RoundEnd = Extract<GameEvent, { type: "roundEnd" }>;
 const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard" };
 const SLOT_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
 
-interface Group { flyers: FlySpec[]; hide: string[]; wait?: number; banner?: number; pulse?: boolean }
+interface Group { flyers: FlySpec[]; hide: string[]; wait?: number; banner?: number; pulse?: boolean; hl?: string }
+type Pending = { slot: number | null; rect: R };
 type DragKind = "deck" | "discard" | "held";
 
 function useCtrl(ctrl: GameController): number {
@@ -27,6 +29,7 @@ function useCtrl(ctrl: GameController): number {
 
 export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => void }) {
   const tick = useCtrl(ctrl);
+  const [rr] = useRerender();
   const rootRef = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<PlayerView | null>(null);
   const shownRef = useRef<PlayerView | null>(null);
@@ -40,13 +43,15 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const [pulse, setPulse] = useState(0);
   const [lastMove, setLastMove] = useState("");
   const [lastEnd, setLastEnd] = useState<RoundEnd | null>(null);
-  /** My slots whose card came from the discard pile (everyone knows them). */
-  const [pubMine, setPubMine] = useState<boolean[]>(() => Array(RACK_SIZE).fill(false));
-  const pubRef = useRef(pubMine);
+  const [hl, setHl] = useState<Set<string>>(new Set());
+  /** A drop made before the draw was acknowledged: sent as soon as the view shows the place step. */
+  const pending = useRef<Pending | null>(null);
+  /** True while a card drawn by dragging from a pile is in my hand (its draw flight is skipped). */
+  const dragDraw = useRef(false);
   const [drag, setDrag] = useState<{ kind: DragKind; value: number | null; w: number; h: number } | null>(null);
   const ghostRef = useRef<HTMLDivElement>(null);
   const posRef = useRef({ x: 0, y: 0 });
-  const dragRef = useRef<{ kind: DragKind; x0: number; y0: number; started: boolean; w: number; h: number; value: number | null; hover: Element | null } | null>(null);
+  const dragRef = useRef<{ kind: DragKind; x0: number; y0: number; ox: number; oy: number; started: boolean; w: number; h: number; value: number | null; hover: Element | null } | null>(null);
   const suppressClick = useRef(0);
   /** Where my own drag-drop released the card, so the flight starts there. */
   const ownFrom = useRef<{ kind: "draw" | "place" | "discard"; rect: R } | null>(null);
@@ -95,6 +100,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         if (validR(a) && validR(b)) plan.push({ flyers: Array.from({ length: 6 }, (_, i) => ({ from: a, to: b, value: null, dur: 420, delay: i * 65, arc: 40 + (i % 3) * 14 })), hide: [], pulse: true });
         else plan.push({ flyers: [], hide: [], wait: ANIM_MS.reshuffle });
       } else if (e.type === "draw") {
+        if (e.seat === me && dragDraw.current) continue;
         const own = e.seat === me && ownFrom.current?.kind === "draw" ? ownFrom.current.rect : null;
         if (e.seat === me) ownFrom.current = null;
         const from = own ?? rect(e.from === "deck" ? "deck" : "discard"), to = rect(`held:${e.seat}`);
@@ -110,7 +116,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         const hide: string[] = [];
         if (validR(held) && validR(slot)) { fl.push({ from: held, to: slot, value: placed, dur: ANIM_MS.place - 70 }); hide.push(slotK); }
         if (validR(slot) && validR(disc)) { fl.push({ from: slot, to: disc, value: e.replaced, dur: ANIM_MS.place - 70, delay: 70, arc: 10 }); hide.push("discard"); }
-        if (fl.length) plan.push({ flyers: fl, hide });
+        if (fl.length) plan.push({ flyers: fl, hide, hl: slotK });
       } else if (e.type === "discardDrawn") {
         const own = e.seat === me && ownFrom.current?.kind === "discard" ? ownFrom.current.rect : null;
         if (e.seat === me) ownFrom.current = null;
@@ -126,6 +132,11 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const runGroup = async (g: Group) => {
     if (g.banner !== undefined) setBanner(g.banner);
     if (g.pulse) setPulse((p) => p + 1);
+    if (g.hl) {
+      const k = g.hl;
+      setHl((h) => new Set(h).add(k));
+      setTimeout(() => setHl((h) => { const n = new Set(h); n.delete(k); return n; }), ANIM_MS.place + 1000);
+    }
     await Promise.all([...g.flyers.map(fly), g.wait ? sleep(g.wait) : Promise.resolve()]);
     if (g.banner !== undefined) setBanner(null);
     if (g.hide.length) setHid((h) => { const n = new Set(h); g.hide.forEach((k) => n.delete(k)); return n; });
@@ -146,8 +157,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
           const t = describe(e, u.view);
           if (t && e.type !== "roundEnd") setLastMove(t);
           if (e.type === "roundEnd") setLastEnd(e);
-          if (e.type === "roundStart") { pubRef.current = Array(RACK_SIZE).fill(false); setPubMine(pubRef.current); }
-          if (e.type === "place" && e.seat === me) { const a = pubRef.current.slice(); a[e.slot] = e.fromDiscard; pubRef.current = a; setPubMine(a); }
+          if (e.type === "place" && e.seat === me) dragDraw.current = false;
         }
         const animate = !!old && !!root && !prefersReducedMotion() && u.events.length > 0 && ctrl.queue.length < 4 && document.visibilityState === "visible";
         const plan = animate ? buildPlan(root!, u.events, u.view) : [];
@@ -180,12 +190,14 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const canDiscard = canPlace && fromDeck;
   const deckOk = !!v && canDrawDeck(v.deckSize, v.discardCount);
 
-  const act = useRef({ draw: (_f: "deck" | "discard", _r?: R) => {}, place: (_s: number, _r?: R) => {}, discard: (_r?: R) => {} });
+  const act = useRef({ draw: (_f: "deck" | "discard", _r?: R): boolean => false, place: (_s: number, _r?: R) => {}, discard: (_r?: R) => {} });
   act.current = {
     draw: (from, r) => {
-      if (!canDraw || (from === "deck" && !deckOk)) return;
+      if (!canDraw || (from === "deck" && !deckOk)) return false;
       if (r) ownFrom.current = { kind: "draw", rect: r };
-      if (ctrl.send({ type: "draw", from })) setSent(true); else ownFrom.current = null;
+      if (ctrl.send({ type: "draw", from })) { setSent(true); return true; }
+      ownFrom.current = null;
+      return false;
     },
     place: (slot, r) => {
       if (!canPlace) return;
@@ -214,10 +226,21 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // A drop that arrived before the draw was acknowledged: send it once it can be placed (never resent on errors).
+  useEffect(() => {
+    const p = pending.current;
+    if (!p || !v) return;
+    if (ctrl.lastError || v.phase !== "play" || v.turn !== me) { pending.current = null; return; }
+    if (canPlace) {
+      pending.current = null;
+      if (p.slot === null) act.current.discard(p.rect); else act.current.place(p.slot, p.rect);
+    }
+  });
+
   // ---------------------------------------------------------------- dragging
   const placeGhost = () => {
     const g = ghostRef.current, d = dragRef.current;
-    if (g && d) g.style.transform = `translate(${posRef.current.x - d.w / 2}px,${posRef.current.y - d.h / 2}px)`;
+    if (g && d) g.style.transform = `translate(${posRef.current.x - d.ox}px,${posRef.current.y - d.oy}px)`;
   };
   useLayoutEffect(placeGhost, [drag]);
   const startDrag = (kind: DragKind, ev: PointerEvent) => {
@@ -226,19 +249,26 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     const el = ev.currentTarget as HTMLElement;
     const r = el.getBoundingClientRect();
     const value = kind === "held" ? v!.drawn?.card ?? null : kind === "discard" ? v!.discardTop : null;
-    dragRef.current = { kind, x0: ev.clientX, y0: ev.clientY, started: false, w: r.width, h: r.height, value, hover: null };
+    dragRef.current = { kind, x0: ev.clientX, y0: ev.clientY, ox: ev.clientX - r.left, oy: ev.clientY - r.top, started: false, w: r.width, h: r.height, value, hover: null };
     posRef.current = { x: ev.clientX, y: ev.clientY };
     const setHover = (x: number, y: number) => {
       const d = dragRef.current; if (!d) return;
       const t = document.elementFromPoint(x, y);
-      const sel = d.kind === "held" ? "[data-myslot], .f0-discard" : ".f0-mine";
+      const sel = d.kind === "discard" ? "[data-myslot]" : "[data-myslot], .f0-discard";
       const target = t?.closest(sel) ?? null;
       if (d.hover !== target) { d.hover?.classList.remove("f0-hover"); target?.classList.add("f0-hover"); d.hover = target; }
     };
     const move = (e: PointerEvent) => {
       const d = dragRef.current; if (!d) return;
       posRef.current = { x: e.clientX, y: e.clientY };
-      if (!d.started && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 6) { d.started = true; setDrag({ kind: d.kind, value: d.value, w: d.w, h: d.h }); }
+      if (!d.started && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 6) {
+        d.started = true;
+        if (d.kind !== "held") {
+          dragDraw.current = true;
+          if (!act.current.draw(d.kind)) { dragDraw.current = false; dragRef.current = null; return; }
+        }
+        setDrag({ kind: d.kind, value: d.value, w: d.w, h: d.h });
+      }
       if (d.started) { placeGhost(); setHover(e.clientX, e.clientY); }
     };
     const finish = (e: PointerEvent | null) => {
@@ -252,13 +282,15 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
       suppressClick.current = Date.now();
       setDrag(null);
       if (!e) return;
-      const rect: R = { left: e.clientX - d.w / 2, top: e.clientY - d.h / 2, width: d.w, height: d.h };
+      const rect: R = { left: e.clientX - d.ox, top: e.clientY - d.oy, width: d.w, height: d.h };
       const t = document.elementFromPoint(e.clientX, e.clientY);
+      const slotEl = t?.closest<HTMLElement>("[data-myslot]");
       if (d.kind === "held") {
-        const slotEl = t?.closest<HTMLElement>("[data-myslot]");
         if (slotEl) act.current.place(Number(slotEl.dataset.myslot), rect);
         else if (t?.closest(".f0-discard")) act.current.discard(rect);
-      } else if (t?.closest(".f0-mine")) act.current.draw(d.kind, rect);
+      } else if (slotEl) pending.current = { slot: Number(slotEl.dataset.myslot), rect };
+      else if (d.kind === "deck" && t?.closest(".f0-discard")) pending.current = { slot: null, rect };
+      rr();
     };
     const up = (e: PointerEvent) => finish(e);
     const cancel = () => finish(null);
@@ -276,6 +308,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const maxCard = deckSizeFor(v.numPlayers);
   const myFrame = meView?.frame ?? null;
   const pre = myFrame ? prefixLength(myFrame) : 0;
+  const ptsNow = pre === RACK_SIZE ? FRAME_0_SCORE : pre * PREFIX_POINTS;
   const order: number[] = [];
   for (let k = me === null ? 0 : 1; k < v.numPlayers; k++) order.push(((me ?? 0) + k) % v.numPlayers);
   const turnName = v.phase === "play" ? nameOf(v.turn) : "";
@@ -284,17 +317,19 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   let prompt: string;
   if (v.phase !== "play") prompt = v.phase === "roundEnd" ? "Round over" : "Game over";
   else if (me !== null && v.turn === me) {
-    if (v.step === "draw") prompt = "Your turn: take a card from the deck or the discard pile.";
-    else if (fromDeck) prompt = `You drew the ${drawnVal}. Choose a slot to replace, or discard it.`;
-    else prompt = `You took the ${drawnVal} from the discard pile. Choose a slot to replace.`;
+    if (v.step === "draw") prompt = "Your turn: tap or drag the deck or the discard.";
+    else if (fromDeck) prompt = `You drew the ${drawnVal}. Pick a slot, or discard it.`;
+    else prompt = `You took the ${drawnVal}. Pick a slot to replace.`;
   } else prompt = v.step === "draw" ? `${turnName} is choosing where to draw from…` : `${turnName} is choosing a slot…`;
 
   const hidTop = hid.has("discard");
   const recent = v.recentDiscards;
   const mainDiscard = hidTop ? recent[recent.length - 2] : recent[recent.length - 1];
-  const strip = recent.slice(0, hidTop ? -2 : -1).slice(-5);
+  const earlier = recent.slice(0, hidTop ? -2 : -1).slice(-4).reverse();
   const totalsBySeat: Record<number, number> = {};
   v.seats.forEach((s) => { totalsBySeat[s.seat] = s.total; });
+  const pileOk = (kind: "deck" | "discard") => canDraw && (kind === "discard" || deckOk);
+  const ghostVal = !drag ? null : drag.kind === "held" ? drag.value : v.drawn && v.turn === me ? v.drawn.card : drag.kind === "discard" ? drag.value : null;
 
   return (
     <MaxCardCtx.Provider value={maxCard}>
@@ -313,16 +348,17 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
 
         <div class="f0-wall">
           <div class="f0-opps">
-            {order.map((s) => <Opponent key={s} v={v} seat={s} info={names[s]} hid={hid} nameOf={nameOf} />)}
+            {order.map((s) => <Opponent key={s} v={v} seat={s} info={names[s]} hid={hid} hl={hl} nameOf={nameOf} />)}
           </div>
 
-          <div class="f0-centre">
-            <div class="f0-piles">
-              <div class="f0-pile">
+          <div class="f0-play">
+            <div class="f0-side">
+              <div class="f0-pile a-deck">
                 <button
-                  class={`f0-deck ${canDraw && deckOk ? "target" : ""}`} key={`deck${pulse}`} data-k="deck" data-testid="deck"
-                  disabled={!(canDraw && deckOk)} aria-label={`Draw from the deck, ${v.deckSize} cards left`}
-                  onPointerDown={(e) => startDrag("deck", e)} onClick={() => { if (clickOk()) act.current.draw("deck"); }}
+                  class={`f0-deck ${pileOk("deck") ? "target" : ""}`} key={`deck${pulse}`} data-k="deck" data-testid="deck"
+                  aria-disabled={!pileOk("deck")} aria-label={`Draw from the deck, ${v.deckSize} cards left`}
+                  onPointerDown={(e) => startDrag("deck", e)} onContextMenu={(e) => e.preventDefault()}
+                  onClick={() => { if (clickOk()) act.current.draw("deck"); }}
                   style={pulse ? { animation: "f0-shuffle .8s" } : undefined}
                 >
                   <span class="f0-stack s3" /><span class="f0-stack s2" />
@@ -330,72 +366,58 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
                 </button>
                 <span class="f0-cap" data-testid="deck-count">Deck · {v.deckSize}</span>
               </div>
-              <div class="f0-pile">
-                <div class="f0-disc-row">
-                  <button
-                    class={`f0-discard ${canDraw || canDiscard ? "target" : ""}`} data-k="discard" data-testid="discard"
-                    disabled={!(canDraw || canDiscard)} aria-label={canDiscard ? "Discard the drawn card" : "Take the top discard"}
-                    onPointerDown={(e) => { if (canDraw) startDrag("discard", e); }}
-                    onClick={() => { if (!clickOk()) return; if (canDraw) act.current.draw("discard"); else act.current.discard(); }}
-                  >
-                    <span class="f0-well">{mainDiscard !== undefined ? <Tile v={mainDiscard} /> : <Tile v={undefined} class="empty" />}</span>
-                  </button>
-                  <div class="f0-recent" aria-hidden="true">{strip.slice().reverse().map((c, i) => <span key={c} class="f0-rc" style={{ opacity: 1 - i * 0.14 }}><Tile v={c} /></span>)}</div>
-                </div>
+              <div class="f0-pile a-disc">
+                <button
+                  class={`f0-discard ${canDraw || canDiscard ? "target" : ""}`} data-k="discard" data-testid="discard"
+                  aria-disabled={!(canDraw || canDiscard)} aria-label={canDiscard ? "Discard the drawn card" : "Take the top discard"}
+                  onPointerDown={(e) => { if (canDraw) startDrag("discard", e); }} onContextMenu={(e) => e.preventDefault()}
+                  onClick={() => { if (!clickOk()) return; if (canDraw) act.current.draw("discard"); else act.current.discard(); }}
+                >
+                  <span class="f0-well">{mainDiscard !== undefined ? <Tile v={mainDiscard} /> : <Tile v={undefined} class="empty" />}</span>
+                </button>
                 <span class="f0-cap">Discard · {v.discardCount}</span>
               </div>
+              <div class="f0-pile a-held">
+                <div
+                  class={`f0-held ${me !== null && canPlace ? "mine-held" : ""}`} data-k={me !== null ? `held:${me}` : undefined} data-testid="held"
+                  onPointerDown={(e) => { if (canPlace) startDrag("held", e); }} onContextMenu={(e) => e.preventDefault()}
+                  style={{ opacity: drag ? 0.3 : 1 }}
+                >
+                  {me !== null && v.drawn && v.turn === me && !hid.has(`held:${me}`) ? <Tile v={drawnVal} /> : <span class="f0-held-ph">your card</span>}
+                </div>
+                <span class="f0-cap">In hand</span>
+              </div>
+              <div class="f0-prompt a-prompt">
+                <p class={`f0-prompt-t ${myTurn ? "me" : ""}`} role="status" data-testid="prompt">{prompt}</p>
+              </div>
+              <div class="a-btn">
+                <button class="btn small f0-discard-btn" style={{ visibility: canDiscard ? "visible" : "hidden" }} disabled={!canDiscard} onClick={() => act.current.discard()}>Discard it</button>
+              </div>
+              <div class="f0-last a-last" aria-live="polite" data-testid="last-move">{lastMove}</div>
+              <div class="f0-recent-t a-recent" aria-hidden="true">{earlier.length ? `Earlier discards: ${earlier.join(" · ")}` : ""}</div>
             </div>
-            <div class="f0-last" aria-live="polite" data-testid="last-move">{lastMove}</div>
-          </div>
 
-          <div class="f0-mine">
             {me !== null && meView ? (
-              <>
-                <div class="f0-strip">
-                  <div
-                    class={`f0-held ${canPlace ? "mine-held" : ""}`} data-k={`held:${me}`} data-testid="held"
-                    onPointerDown={(e) => { if (canPlace) startDrag("held", e); }}
-                    style={{ opacity: drag?.kind === "held" ? 0.35 : 1 }}
-                  >
-                    {v.drawn && v.turn === me && !hid.has(`held:${me}`) ? <Tile v={drawnVal} /> : <span class="f0-held-ph">your card</span>}
-                  </div>
-                  <div class="f0-prompt">
-                    <p class={`f0-prompt-t ${myTurn ? "me" : ""}`} role="status" data-testid="prompt">{prompt}</p>
-                    <button class="btn small f0-discard-btn" style={{ visibility: canDiscard ? "visible" : "hidden" }} disabled={!canDiscard} onClick={() => act.current.discard()}>Discard it</button>
-                  </div>
+              <div class="f0-rackframe">
+                <div class="f0-rf-head">
+                  <span class={`f0-me-name ${v.phase === "play" && v.turn === me ? "turn" : ""}`}>{nameOf(me, false)} <small>(you)</small> · {meView.total} total</span>
+                  <span class="f0-bigpts" data-testid="inorder"><b>{ptsNow}</b> pts this round<small>{pre} in order</small></span>
                 </div>
-                <div class="f0-mylabel">
-                  <span class={`f0-me-name ${v.phase === "play" && v.turn === me ? "turn" : ""}`}>{nameOf(me, false)} <small>(you)</small> · <b>{meView.total}</b> pts</span>
-                  <span class="f0-dir" aria-hidden="true">low <i>→</i> high</span>
-                  <span class="f0-inorder" data-testid="inorder">{pre} in order{v.phase === "play" ? ` · ${pre * PREFIX_POINTS} pts` : ""}</span>
-                </div>
-                <div class="f0-frame" role="group" aria-label="Your frame, lowest to highest">
-                  {(myFrame ?? []).map((c, i) => (
-                    <div key={i} class={`f0-cell ${i < pre ? "ord" : ""}`}>
-                      <button
-                        class={`f0-slot ${canPlace ? "target" : ""}`} data-myslot={i} disabled={!canPlace} data-testid={`slot-${i}`}
-                        aria-label={`Slot ${i + 1}: card ${c}${i < pre ? ", in order" : ""}${canPlace ? ". Replace it" : ""}`}
-                        onClick={() => { if (clickOk()) act.current.place(i); }}
-                      >
-                        <span class={`f0-well ${hid.has(`slot:${me}:${i}`) ? "f0-hid" : ""}`} data-k={`slot:${me}:${i}`}><Tile v={c} pub={pubMine[i] && v.phase === "play"} /></span>
-                      </button>
-                      <span class="f0-plate">{i + 1}</span>
-                    </div>
-                  ))}
-                </div>
-              </>
+                <div class="f0-rk-cap"><span>▲ high</span></div>
+                <Rack cards={myFrame} seat={me} size="me" pre={pre} showPts plates hid={hid} hl={hl} label="Your rack, lowest slot at the bottom, highest at the top" place={{ enabled: canPlace, onPlace: (i) => { if (clickOk()) act.current.place(i); } }} />
+                <div class="f0-rk-cap"><span>▼ low</span></div>
+              </div>
             ) : (
-              <>
-                <p class="f0-prompt-t" role="status">{prompt}</p>
+              <div class="f0-spec">
                 <Spectating ctrl={ctrl} totals={totalsBySeat} />
-              </>
+              </div>
             )}
           </div>
         </div>
 
-        {banner !== null && <div class="f0-banner" aria-live="assertive"><div class="f0-banner-in"><b>Frame-0!</b><span>{nameOf(banner)} {banner === me ? "completed" : "completed"} all ten frames</span></div></div>}
+        {banner !== null && <div class="f0-banner" aria-live="assertive"><div class="f0-banner-in"><b>Frame-0!</b><span>{nameOf(banner)} completed all ten frames</span></div></div>}
         {createPortal(<Flyers list={flyers} />, document.body)}
-        {drag && createPortal(<div ref={ghostRef} class="f0-ghost" style={{ width: drag.w, height: drag.h }}><MaxCardCtx.Provider value={maxCard}><Tile v={drag.value} /></MaxCardCtx.Provider></div>, document.body)}
+        {drag && createPortal(<div ref={ghostRef} class="f0-ghost" style={{ width: drag.w, height: drag.h }}><MaxCardCtx.Provider value={maxCard}><Tile key={ghostVal === null ? "b" : "f"} v={ghostVal} class={ghostVal !== null && drag.kind === "deck" ? "f0-flipin" : ""} /></MaxCardCtx.Provider></div>, document.body)}
         {ctrl.kind === "online" && <Presence ctrl={ctrl as OnlineGame} />}
         {ctrl.lastError && <div class="f0-toast" role="alert">{ctrl.lastError}</div>}
         {!ctrl.connected && ctrl.kind === "online" && <div class="f0-toast warn" role="status">Reconnecting…</div>}
@@ -407,7 +429,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   );
 }
 
-function Opponent({ v, seat, info, hid, nameOf }: { v: PlayerView; seat: number; info?: { kind: string; connected: boolean; botLevel?: BotLevel; status?: string }; hid: Set<string>; nameOf: (s: number, y?: boolean) => string }) {
+function Opponent({ v, seat, info, hid, hl, nameOf }: { v: PlayerView; seat: number; info?: { kind: string; connected: boolean; botLevel?: BotLevel; status?: string }; hid: Set<string>; hl: Set<string>; nameOf: (s: number, y?: boolean) => string }) {
   const sv = v.seats[seat];
   const turn = v.phase === "play" && v.turn === seat;
   const isBot = info?.kind === "bot";
@@ -415,29 +437,19 @@ function Opponent({ v, seat, info, hid, nameOf }: { v: PlayerView; seat: number;
   const held = v.drawn && v.turn === seat && !hid.has(`held:${seat}`);
   const revealed = sv.frame !== null;
   const pre = sv.frame ? prefixLength(sv.frame) : 0;
+  const last = sv.roundScores[sv.roundScores.length - 1];
   return (
     <div class={`f0-opp ${turn ? "turn" : ""} ${v.roundWinner === seat ? "winner" : ""}`} data-testid={`opp-${seat}`}>
-      <div class="f0-opp-head">
-        <div class="f0-opp-text">
-          <span class="f0-opp-name"><span class="f0-turn-dot" aria-hidden="true" />{nameOf(seat, false)}</span>
-          <span class="f0-opp-sub">
-            <b>{sv.total}</b> pts
-            {isBot && <span class="f0-badge">bot{info?.botLevel ? <span class="f0-lv"> · {LEVEL_LABEL[info.botLevel]}</span> : null}</span>}
-            {away && <span class="f0-badge wait">{info?.status === "disconnected" || info?.connected === false ? "offline" : "away"}</span>}
-          </span>
-        </div>
+      <div class="f0-opp-text">
+        <span class="f0-opp-name"><span class="f0-turn-dot" aria-hidden="true" />{nameOf(seat, false)}</span>
+        <span class="f0-opp-sub">
+          <b>{sv.total}</b> pts{revealed && last !== undefined ? <span class="f0-gain"> (+{last})</span> : null}
+          {isBot && <span class="f0-badge">bot{info?.botLevel ? <span class="f0-lv"> · {LEVEL_LABEL[info.botLevel]}</span> : null}</span>}
+          {away && <span class="f0-badge wait">{info?.status === "disconnected" || info?.connected === false ? "offline" : "away"}</span>}
+        </span>
         <div class="f0-held sm" data-k={`held:${seat}`}>{held ? <Tile v={v.drawn!.from === "discard" ? v.drawn!.card : null} /> : null}</div>
       </div>
-      <div class="f0-mini" role="group" aria-label={`${nameOf(seat, false)}'s frame`}>
-        {Array.from({ length: RACK_SIZE }, (_, i) => {
-          const val = sv.frame ? sv.frame[i] : sv.slots?.[i]?.known ?? null;
-          return (
-            <div key={i} class={`f0-mslot ${revealed && i < pre ? "ord" : ""}`}>
-              <span class={`f0-well ${hid.has(`slot:${seat}:${i}`) ? "f0-hid" : ""}`} data-k={`slot:${seat}:${i}`}><Tile v={val} pub={!revealed && val !== null} /></span>
-            </div>
-          );
-        })}
-      </div>
+      <Rack cards={sv.frame} seat={seat} size="mini" pre={revealed ? pre : 0} hid={hid} hl={hl} label={`${nameOf(seat, false)}'s rack`} />
     </div>
   );
 }

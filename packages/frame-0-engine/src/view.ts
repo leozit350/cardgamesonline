@@ -11,7 +11,6 @@ export function viewFor(state: GameState, seat: number | null): PlayerView {
     return {
       seat: i,
       frame: showFrame ? p.frame.slice() : null,
-      slots: showFrame ? null : p.frame.map((v, k) => ({ known: p.framePublic[k] ? v : null })),
       roundScores: p.roundScores.slice(),
       total: p.roundScores.reduce((a, b) => a + b, 0),
     };
