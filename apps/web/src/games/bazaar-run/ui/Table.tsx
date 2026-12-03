@@ -12,7 +12,7 @@ import { Presence, Spectating } from "./Presence";
 import { GameOver, RoundResults } from "./Results";
 
 type RoundEnd = Extract<GameEvent, { type: "roundEnd" }>;
-const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard" };
+const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman" };
 
 /** What is being dragged. */
 type Src = { k: "market"; i: number } | { k: "hand"; idx: number[]; lead: number } | { k: "herd" };
@@ -29,8 +29,11 @@ const sum = (a: readonly number[]) => a.reduce((x, y) => x + y, 0);
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const raf2 = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
 
+/** Pre-sale token stacks and bonus piles, shown until the flying tokens leave them. */
+interface Hold { st: Partial<Record<Good, number[]>>; bonus: Partial<Record<3 | 4 | 5, number>> }
 interface Ctx {
   v: PlayerView;
+  hold: Hold | null;
   me: number | null;
   hid: Set<string>;
   dim: Set<string>;
@@ -62,6 +65,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const [animating, setAnimating] = useState(false);
   const [sent, setSent] = useState(false);
   const [hid, setHid] = useState<Set<string>>(new Set());
+  const [hold, setHold] = useState<Hold | null>(null);
   const [lag, setLag] = useState<number[]>([0, 0]);
   const [flyers, setFlyers] = useState<Flying[]>([]);
   const flyersRef = useRef<Flying[]>([]);
@@ -155,6 +159,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
       if (sf.lagSeat !== undefined) setLag((l) => l.map((x, i) => (i === sf.lagSeat ? Math.max(0, x - 1) : x)));
     };
     const jobs: Promise<void>[] = [];
+    if (g.release) setHold(null);
     for (const sf of g.fl) {
       const segs: Seg[] = [];
       let ok = true;
@@ -206,8 +211,16 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         setSent(false);
         setSel(EMPTY_SEL);
         if (dragSt.current?.settled) setDrag(null);
-        if (!plan || !plan.groups.length) { setHid(new Set()); setLag([0, 0]); setShown(u.view); ownFrom.current.clear(); continue; }
+        if (!plan || !plan.groups.length) { setHold(null); setHid(new Set()); setLag([0, 0]); setShown(u.view); ownFrom.current.clear(); continue; }
         setAnimating(true);
+        if (old && plan.groups.some((g) => g.release)) {
+          const h: Hold = { st: {}, bonus: {} };
+          for (const e of u.events) if (e.type === "sell") {
+            h.st[e.good] = old.tokenStacks[e.good];
+            if (e.bonusTier !== null) h.bonus[e.bonusTier as 3 | 4 | 5] = old.bonusRemaining[e.bonusTier as 3 | 4 | 5];
+          }
+          setHold(h);
+        }
         setHid(new Set(plan.groups.flatMap((g) => g.hide)));
         setLag(plan.lag);
         setShown(u.view);
@@ -217,6 +230,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
           try { for (const g of plan.groups) await runGroup(g, root2, snap); } catch (err) { console.error("animation failed", err); }
         }
         ownFrom.current.clear();
+        setHold(null);
         setHid(new Set());
         setLag([0, 0]);
         setF([]);
@@ -444,7 +458,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   }
   const bottom = me ?? 0;
   const top = 1 - bottom;
-  const ctx: Ctx = { v, me, hid, dim, lag, sel, canAct, names, nameOf, drag, hl, on: { marketDown, marketClick, handDown, handClick, herdDown, herdClick, stackClick } };
+  const ctx: Ctx = { v, me, hold, hid, dim, lag, sel, canAct, names, nameOf, drag, hl, on: { marketDown, marketClick, handDown, handClick, herdDown, herdClick, stackClick } };
 
   let p1: string, p1cls = "";
   if (note) { p1 = note; p1cls = "warn"; }
@@ -478,7 +492,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         {level && <label class="bz-botlevel" title={ctrl.setLevel ? "Bot difficulty (applies to the bot's next move)" : "Bot difficulty"}>
           <span>Bot</span>
           {ctrl.setLevel
-            ? <select aria-label="Bot difficulty" value={level} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
+            ? <select aria-label="Bot difficulty" value={level} onChange={(e) => ctrl.setLevel!((e.target as HTMLSelectElement).value as BotLevel)}>{(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}</select>
             : <b aria-label="Bot difficulty">{LEVEL_LABEL[level]}</b>}
         </label>}
       </header>
@@ -505,8 +519,8 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
             {GOODS.map((g) => <Stack key={g} g={g} ctx={ctx} />)}
             <div class="bz-bonuscol">
               {BONUS_TIERS.map((t) => (
-                <div key={t} class="bz-bs" title={`${t === 5 ? "5 or more" : t} cards sold: ${v.bonusRemaining[t]} bonus tokens left`}>
-                  <Bonus tier={t} v={null} data-k={`bs:${t}`} /><span class="bz-bs-t">{t === 5 ? "5+" : t}<small>×{v.bonusRemaining[t]}</small></span>
+                <div key={t} class="bz-bs" title={`${t === 5 ? "5 or more" : t} cards sold: ${ctx.hold?.bonus[t] ?? v.bonusRemaining[t]} bonus tokens left`}>
+                  <Bonus tier={t} v={null} data-k={`bs:${t}`} /><span class="bz-bs-t">{t === 5 ? "5+" : t}<small>×{ctx.hold?.bonus[t] ?? v.bonusRemaining[t]}</small></span>
                 </div>
               ))}
               <div class="bz-bs camel" title="The camel token (5) goes to the bigger herd at round end"><CamelToken /><span class="bz-bs-t"><small>herd</small></span></div>
@@ -574,7 +588,7 @@ function MarketCard({ c, i, ctx }: { c: CardType; i: number; ctx: Ctx }) {
 
 function Stack({ g, ctx }: { g: Good; ctx: Ctx }) {
   const { v, drag, hid, me, sel, canAct } = ctx;
-  const st = v.tokenStacks[g];
+  const st = ctx.hold?.st[g] ?? v.tokenStacks[g];
   const hand = me !== null ? v.seats[me].hand ?? [] : [];
   const selGood = sel.h.length > 0 && sel.m.length === 0 && sel.camels === 0 && hand[sel.h[0]] === g;
   const dragGood = !!drag && drag.src.k === "hand" && drag.src.idx.every((i) => hand[i] === g);

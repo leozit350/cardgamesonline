@@ -12,7 +12,7 @@ export interface SFly {
   /** the herd of this seat counts one more camel when this flight lands */
   lagSeat?: number;
 }
-export interface Group { fl: SFly[]; hide: string[]; wait?: number }
+export interface Group { fl: SFly[]; hide: string[]; wait?: number; /** the token stacks / bonus piles keep showing their pre-sale contents until this group starts */ release?: boolean }
 export interface Plan { groups: Group[]; /** camels still travelling to a herd at the start of the update, per seat */ lag: number[] }
 
 const SELL_CARD = 430, TAKE = 380;
@@ -102,7 +102,7 @@ export function buildPlan(events: GameEvent[], oldV: PlayerView | null, v: Playe
       e.tokens.forEach((t, j) => {
         const dest = `tc:${e.seat}:${e.good}:${oldLen + j}`;
         hide.push(dest);
-        fl.push({ face: { t: "coin", v: t, g: e.good }, segs: [{ from: `coin:${e.good}:${j}`, to: dest, dur: 380, delay: j * 80, arc: 30 }], reveal: [dest] });
+        fl.push({ face: { t: "coin", v: t, g: e.good }, segs: [{ from: `coin:${e.good}:0`, to: dest, dur: 380, delay: j * 80, arc: 30 }], reveal: [dest] });
       });
       if (e.bonusTier !== null) {
         const bt = sv.bonusTokens;
@@ -111,7 +111,7 @@ export function buildPlan(events: GameEvent[], oldV: PlayerView | null, v: Playe
         hide.push(dest);
         fl.push({ face: { t: "bonus", tier: e.bonusTier, v: bt && me === e.seat ? bt[bt.length - 1].value : null }, segs: [{ from: `bs:${e.bonusTier}`, to: dest, dur: 420, delay: e.tokens.length * 80 + 60, arc: 30 }], reveal: [dest] });
       }
-      if (fl.length) groups.push({ fl, hide });
+      if (fl.length) groups.push({ fl, hide, release: true });
     } else if (e.type === "refill") {
       const hide = e.slots.map((s) => `m:${s}`);
       groups.push({ hide, fl: e.slots.map((s, j) => ({ face: { t: "card", c: e.cards[j] } as Face, segs: [{ from: "deck", to: `m:${s}`, dur: 330, delay: j * 110, flip: "up" as const, arc: 24 }], reveal: [`m:${s}`] })) });
