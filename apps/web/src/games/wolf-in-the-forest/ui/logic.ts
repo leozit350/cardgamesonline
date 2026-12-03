@@ -20,15 +20,15 @@ export function analyze(v: PlayerView, me: number): Analysis {
   if (v.phase !== "play" || v.turn !== me) return none;
   if (v.pending && v.pending.seat === me) {
     if (v.pending.kind === "swap") {
-      return { mode: "swap", legal: hand.slice(), hint: `Magpie: swap a card from your hand with the decree card (${cardName(v.decree)}), or keep the decree. Drag it onto the decree or tap it.`, why: () => "" };
+      return { mode: "swap", legal: hand.slice(), hint: `Magpie: drag a card onto the decree (${cardName(v.decree)}) to swap, or keep it.`, why: () => "" };
     }
-    return { mode: "bury", legal: hand.slice(), hint: "Mole: you drew a card. Choose any card to put under the draw pile. Drag it onto the pile or tap it.", why: () => "" };
+    return { mode: "bury", legal: hand.slice(), hint: "Mole: you drew a card. Drag any card onto the draw pile to put it underneath.", why: () => "" };
   }
   const led = v.trick && v.trick.plays.length > 0 ? v.trick.plays[0].card : null;
   const legal = legalPlays(hand, led);
   const ofSuit = led ? hand.filter((c) => c.suit === led.suit) : [];
   let hint: string;
-  if (!led) hint = "Your lead: play any card. Drag it to the table or tap it.";
+  if (!led) hint = "Your lead: drag any card to the table, or tap it twice.";
   else if (ofSuit.length === 0) hint = `You have no ${SUIT[led.suit].name}: play any card.`;
   else if (led.rank === 11) hint = `Stag led: play your ${SUIT[led.suit].name} 1 or your highest ${SUIT[led.suit].name}.`;
   else hint = `Follow suit: play a ${SUIT[led.suit].name} card.`;

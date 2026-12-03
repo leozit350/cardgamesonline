@@ -245,6 +245,28 @@ Bot design guidance:
   with `turnsThisRound === 0` by `ANIM_MS.deal` after a human joins.
 - `apps/worker/scripts/smoke-bazaar.mjs` is the smoke test (`BASE` env var).
 
+### The Wolf in the Forest
+
+- Engine `packages/wolf-in-the-forest-engine` (`@cgo/wolf-in-the-forest-engine`): 2 players only
+  (`playerCounts.ts`), 33 cards (suits pine/moon/ember x 1-11), 13 each, decree card = trump,
+  6-card draw pile. A turn is `play {card}`; powers add a pending step by the same player:
+  Magpie 3 -> `swap {card|null}` with the decree (the old decree becomes a publicly known card in
+  that hand), Mole 5 -> draws the top card automatically, then `bury {card}` to the pile bottom.
+  Moth 1 (loser leads), Squirrel 7 (points to the winner), Owl 9 (a lone 9 counts as trump),
+  Stag 11 (follower must play the 1 or highest of the suit) are applied in `rules.ts` / `game.ts`.
+  Round points: tricks 0-3 -> 6, 4 -> 1, 5 -> 2, 6 -> 3, 7-9 -> 6, 10+ -> 0, plus Squirrel
+  points; game over at >= 21 at the end of a round (tie at the target plays on). Dealer
+  alternates, the non-dealer leads.
+- Bots: normal = band-aware position estimate; hard = determinized Monte Carlo (cheap band
+  targeting rollouts, time AND move cap: the worker passes `budgetMs: 5, maxMoves: 1500`); easy =
+  noisy normal.
+- Worker: `apps/worker/src/wolf-in-the-forest/` (`WolfRoom` / `WolfLobby`, bindings
+  `WOLF_ROOM` / `WOLF_LOBBY`, migration `v5`), routes under `/api/wolf-in-the-forest/`, stats key
+  `wolf-in-the-forest`, smoke test `apps/worker/scripts/smoke-wolf.mjs`.
+- Web: `apps/web/src/games/wolf-in-the-forest/` (CSS scoped `.wf` / `wf-`, debug hook
+  `window.__wf`). Flights are keyed by `data-k` (`c:SEAT:ID` hand cards, `o:SEAT:J` hidden backs,
+  `k:SEAT:ID` known cards, `trick:0/1`, `won:SEAT`, `decree`, `deck`).
+
 ## Web client (Vite + Preact, GitHub Pages)
 
 - `VITE_SERVER_URL` env var for the worker base URL (default `http://localhost:8787`).

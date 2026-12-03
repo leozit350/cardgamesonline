@@ -64,6 +64,25 @@ an absent player), bot difficulty choice in private rooms and solo mode.
 > (designed by Sébastien Pauchon). It is not affiliated with or endorsed by its publisher. All
 > art, names and visual design are original.
 
+### The Wolf in the Forest (2 players)
+
+A trick-taking duel with 33 cards (three suits, ranks 1-11). Each round both players get 13
+cards and the next card is the decree: its suit is trump. Follow suit if you can; the highest
+trump, else the highest card of the led suit, wins. How many tricks you take matters: 0-3 tricks
+or 7-9 tricks score 6, while 4, 5, 6 score 1, 2, 3 and 10 or more score nothing. Odd ranks have
+powers (Moth 1, Magpie 3, Mole 5, Squirrel 7, Owl 9, Stag 11), and the first player to 21 points
+wins.
+
+You play by dragging a card to the table (or tapping it twice); the powers are chosen by dragging
+a card onto the decree (Magpie) or the draw pile (Mole). Every deal, play, swap, draw and trick
+collection is animated. Online rooms (public or private), quick play with bots (a bot takes over
+for an absent player), bot difficulty choice in private rooms and solo mode.
+
+> The Wolf in the Forest is an unofficial fan recreation of the rules of the card game **The Fox
+> in the Forest** (designed by Joshua Buergel, published by Foxtrot Games / Renegade Game
+> Studios). It is not affiliated with or endorsed by its publisher. All art, names and visual
+> design are original.
+
 ## Layout
 
 | Path | What |

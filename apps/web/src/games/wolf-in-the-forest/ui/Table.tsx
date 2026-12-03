@@ -428,7 +428,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
               return (
                 <div key={s} class="wf-won" data-testid={`won-${s}`}>
                   <div class={`wf-won-pile ${n > 0 ? "has" : ""}`} data-k={`won:${s}`}>{n > 0 ? <CardBack /> : <span class="wf-won-empty" />}<span class="wf-won-n" data-testid={`won-n-${s}`}>{Math.max(0, n)}</span></div>
-                  <span class="wf-cap">{s === me ? "Your tricks" : "Their tricks"}</span>
+                  <span class="wf-cap">{s === me ? "Yours" : "Theirs"}</span>
                 </div>
               );
             })}
