@@ -2,13 +2,15 @@
 import type { Action, ActionKind, PlayerView, Role } from "./types";
 import { ACTIONS, COPIES, CORSAIR, ENVOY, INFILTRATOR, NUM_ROLES, SENTINEL, TREASURER } from "./rules";
 import { legalFromView } from "./view";
+import { chooseInhuman } from "./inhuman";
+import { CLIENT_BOT_BUDGET_MS } from "./protocol";
 
-export type BotLevel = "easy" | "normal" | "hard";
+export type BotLevel = "easy" | "normal" | "hard" | "inhuman";
 
 const INFL = 5; // one influence card, in coins
 
 /** Claims still standing for each seat (role -> count of unrefuted claims since the seat last swapped cards). */
-function claimTable(v: PlayerView): Map<number, Map<Role, number>> {
+export function claimTable(v: PlayerView): Map<number, Map<Role, number>> {
   const t = new Map<number, Map<Role, number>>();
   const get = (seat: number) => {
     let m = t.get(seat);
@@ -307,9 +309,14 @@ function chooseKeep(c: Ctx, legal: Action[]): Action {
 }
 
 /** Never returns an illegal action; never stalls (falls back to the first legal action). */
-export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => number = Math.random, _opts?: { budgetMs?: number }): Action {
+export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => number = Math.random, opts?: { budgetMs?: number }): Action {
   const legal = legalFromView(view);
   if (legal.length === 0) throw new Error("bot has no legal action");
+  if (level === "inhuman") {
+    let a: Action;
+    try { a = chooseInhuman(view, rng, opts?.budgetMs ?? CLIENT_BOT_BUDGET_MS.inhuman); } catch { a = chooseBotAction(view, "hard", rng); }
+    return legal.some((x) => JSON.stringify(x) === JSON.stringify(a)) ? a : legal[0];
+  }
   const c = makeCtx(view, level, rng);
   let a: Action;
   try {

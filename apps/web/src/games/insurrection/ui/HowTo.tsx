@@ -20,6 +20,7 @@ export function HowTo({ onClose }: { onClose?: () => void }) {
       <p>Whenever someone claims a role (to act or to block), any other player may <b>challenge</b> the claim. The challenged player must show the card. If they hold it, the challenger loses an influence, and the shown card is shuffled back into the deck and replaced. If they don't, they lose an influence and the action or block fails. A challenge is first come, first served.</p>
       <p>After a role action is not challenged, the player it targets (anyone, for Foreign Aid) can <b>block</b> it by claiming the role that stops it. The block itself can be challenged too. The {ASSASSINATE_COST} coins for an assassination are spent even when it is blocked, but they come back if the assassin is caught bluffing.</p>
       <p>Online, every claim opens a short <b>response window</b> with a countdown. It closes early once everyone has answered; staying silent counts as allowing.</p>
+      <p>Bot levels: Easy, Normal, Hard and Inhuman. Inhuman keeps count of every revealed card, weighs what each rival has claimed, and tests its options on many imagined deals; it can take a moment to think.</p>
       <h3>Losing influence</h3>
       <p>The player who loses influence picks which of their cards to turn face up. Face-up cards are out of the game and visible to everyone, which helps you work out what is left. When both are face up, that player is eliminated and their coins go back to the treasury.</p>
       <h3>The five roles</h3>
