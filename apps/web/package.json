@@ -11,6 +11,7 @@
   "dependencies": {
     "@cgo/frame-0-engine": "*",
     "@cgo/bazaar-run-engine": "*",
+    "@cgo/the-group-engine": "*",
     "@pnp/engine": "*",
     "preact": "^11.2.0"
   },
