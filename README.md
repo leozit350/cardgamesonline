@@ -45,6 +45,25 @@ your rack (or a deck card onto the discard pile); a drawn card rests lifted on i
 > Frame-0 is an unofficial fan recreation of the rules of the card game **Rack-O**. It is not
 > affiliated with or endorsed by its publisher. All art, names and visual design are original.
 
+### Bazaar Run (2 players)
+
+A fast trading duel at a market stall. Five cards lie in the market: on your turn take one good
+into your hand (up to seven), take every camel into your herd, exchange two or more market
+goods for cards from your hand and/or camels from your herd, or sell a set of one good for its
+coins (and a face-down bonus token for sets of three or more). The round ends when three goods
+stacks run out or the deck can't refill the market; the higher total (coins, bonus tokens and
+the camel token for the bigger herd) wins a seal, and two seals win the game.
+
+You play by dragging: a market good into your hand, camels into your herd, hand cards onto the
+matching coin stack to sell (or onto market goods to line up an exchange), with tap-to-select and
+buttons as an alternative. Every take, exchange, sale, coin and refill is animated from the exact
+positions involved. Online rooms (public or private), quick play with bots (a bot takes over for
+an absent player), bot difficulty choice in private rooms and solo mode.
+
+> Bazaar Run is an unofficial fan recreation of the rules of the card game **Jaipur**
+> (designed by Sébastien Pauchon). It is not affiliated with or endorsed by its publisher. All
+> art, names and visual design are original.
+
 ## Layout
 
 | Path | What |

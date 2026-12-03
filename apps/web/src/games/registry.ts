@@ -1,5 +1,7 @@
 import { MAX_PLAYERS, MIN_PLAYERS } from "@pnp/engine";
 import type { GameEntry } from "../hub/types";
+import { MAX_PLAYERS as BZ_MAX, MIN_PLAYERS as BZ_MIN } from "@cgo/bazaar-run-engine";
+import { Thumb as BazaarRunThumb } from "./bazaar-run/Thumb";
 import { MAX_PLAYERS as F0_MAX, MIN_PLAYERS as F0_MIN } from "@cgo/frame-0-engine";
 import { Thumb as Frame0Thumb } from "./frame-0/Thumb";
 import { Thumb as PickAndPlayThumb } from "./pick-and-play/Thumb";
@@ -27,6 +29,17 @@ export const GAMES: GameEntry[] = [
     Thumb: Frame0Thumb,
     statsKey: "frame-0",
     load: () => import("./frame-0"),
+  },
+  {
+    id: "bazaar-run",
+    name: "Bazaar Run",
+    tagline: "Trade at the market, herd camels and sell goods before prices drop.",
+    credit: "An unofficial fan recreation of the card game Jaipur (Sébastien Pauchon). Not affiliated.",
+    players: BZ_MIN === BZ_MAX ? `${BZ_MAX} players` : `${BZ_MIN}–${BZ_MAX} players`,
+    route: "#/bazaar-run",
+    Thumb: BazaarRunThumb,
+    statsKey: "bazaar-run",
+    load: () => import("./bazaar-run"),
   },
 ];
 
