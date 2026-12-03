@@ -96,7 +96,7 @@ describe("bots", () => {
           const r = playGame(n, 9000 + g, lv);
           if (lv[r.loser] === "inhuman") inLoss++;
         }
-        console.log(`inhuman vs ${n - 1} hard (${n}p): loss ${(inLoss / games * 100).toFixed(1)}% vs fair ${(100 / n).toFixed(1)}% over ${games} games`);
+        (globalThis as any).process.stderr.write(`inhuman vs ${n - 1} hard (${n}p): loss ${(inLoss / games * 100).toFixed(1)}% vs fair ${(100 / n).toFixed(1)}% over ${games} games\n`);
         expect(inLoss / games).toBeLessThan(1 / n);
       }
     }, 1_800_000);
