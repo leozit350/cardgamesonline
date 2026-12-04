@@ -429,6 +429,14 @@ export function chooseBotCommunication(view: PlayerView, level: BotLevel): Actio
 export function pendingBotCommunication(state: GameState, levelOf: (seat: number) => BotLevel | null): { seat: number; action: Action } | null {
   if (state.phase !== "play" || state.trick.length > 0) return null;
   const n = state.config.numPlayers;
+  const pending = state.revealPending ?? [];
+  for (let k = 0; k < n; k++) {
+    const seat = (state.leader + k) % n;
+    const level = levelOf(seat);
+    if (level === null) continue;
+    // reveal window: a pending bot decides at once (communicate, or pass)
+    if (pending.includes(seat)) return { seat, action: chooseBotCommunication(viewFor(state, seat), level) ?? { type: "passReveal" } };
+  }
   for (let k = 0; k < n; k++) {
     const seat = (state.leader + k) % n;
     const level = levelOf(seat);
@@ -562,6 +570,8 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
     return { type: "predict", taskIndex: i, n };
   }
   if (view.phase !== "play") throw new Error("nothing to do");
+  if (view.revealPending.includes(me)) return chooseBotCommunication(view, level) ?? { type: "passReveal" };
+  if (view.revealPending.length > 0) throw new Error("waiting for the reveal window");
   if (view.turn !== me) throw new Error("not your turn");
   const ctx = buildCtx(view);
   if (level === "inhuman") return inhumanPlay(ctx, me, hand, rng, opts);

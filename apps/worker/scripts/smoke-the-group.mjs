@@ -85,7 +85,8 @@ function step(c) {
         return send(c, { t: "action", version: v.version, action: { type: "communicate", cardId: card.id, fact: trueFacts(hand, card)[0] } });
       }
     }
-    if (v.turn === me) action = chooseBotAction(v, "normal");
+    if (v.revealPending.includes(me)) { action = { type: "passReveal" }; seen.revealPass = (seen.revealPass ?? 0) + 1; }
+    else if (v.turn === me && v.revealPending.length === 0) action = chooseBotAction(v, "normal");
   }
   if (!action) return;
   c.lastSent = v.version;
@@ -190,7 +191,8 @@ for (let i = 0; i < 4; i++) {
       else if (v.signal.step === "pass" && !v.seats[me].picked) action = chooseBotAction(v, "normal");
     } else if (v.phase === "predict") {
       if (v.tasks.some((t) => t.owner === me && !t.predicted && t.prediction === null)) action = chooseBotAction(v, "normal");
-    } else if (v.phase === "play" && v.turn === me) action = chooseBotAction(v, "normal");
+    } else if (v.phase === "play" && v.revealPending.includes(me)) { action = { type: "passReveal" }; sawH.reveals = (sawH.reveals ?? 0) + 1; }
+    else if (v.phase === "play" && v.turn === me && v.revealPending.length === 0) action = chooseBotAction(v, "normal");
     else if (v.phase === "missionEnd" && cl.first && !v.result.success && lastMission !== v.version) {
       lastMission = v.version;
       cl.lastSent = v.version;
@@ -207,7 +209,7 @@ for (let i = 1; i < 4; i++) team[i].ws.send(JSON.stringify({ t: "sit", seat: i }
 await sleep(500);
 team[0].ws.send(JSON.stringify({ t: "start" }));
 for (let i = 0; i < 240 && sawH.signalDone < 2; i++) await sleep(500);
-const teamOk = sawH.signalDone >= 2 && sawH.dirs.size === 2 && sawH.passed >= 8 && sawH.errors.every((c) => c === "stale" || c === "seat_taken");
+const teamOk = sawH.signalDone >= 2 && (sawH.reveals ?? 0) > 0 && sawH.dirs.size === 2 && sawH.passed >= 8 && sawH.errors.every((c) => c === "stale" || c === "seat_taken" || c === "not_pending" || c === "bad_phase");
 console.log("four humans", JSON.stringify({ ...sawH, dirs: [...sawH.dirs] }), teamOk ? "ok" : "BAD");
 for (const t of team) t.ws.close();
 

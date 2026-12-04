@@ -25,6 +25,7 @@ export function animationMs(events: readonly GameEvent[]): number {
 export function botDelayMs(lastEvents: readonly GameEvent[] | null | undefined, prevActorWasBot: boolean, rng: () => number = Math.random): number {
   if (!lastEvents || lastEvents.length === 0) return 800 + rng() * 100;
   if (lastEvents.some((e) => e.type === "missionStart")) return ANIM_MS.deal + 300 + rng() * 100; // the deal animation plays first
+  if (lastEvents.every((e) => e.type === "revealPass")) return 120 + rng() * 80; // bots confirm "no reveal" quickly
   const ms = animationMs(lastEvents);
   if (ms === 0) return 600 + rng() * 100;
   const beat = prevActorWasBot ? 120 : 250;

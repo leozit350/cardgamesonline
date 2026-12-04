@@ -189,6 +189,8 @@ export interface GameState {
   tasks: TaskInstance[];
   signal: SignalState | null;
   commUsed: boolean[];
+  /** Reveal window: seats that must still communicate or pass before the leader may lead (missing in old saves = no window). */
+  revealPending?: number[];
   comms: Communication[]; // public; the card stays in hand until played
   trick: Play[]; // current trick
   tricks: TrickRecord[]; // finished tricks
@@ -205,6 +207,7 @@ export type Action =
   | { type: "passCard"; cardId: number }
   | { type: "predict"; taskIndex: number; n: number } // enter the number of tricks for your predict task
   | { type: "communicate"; cardId: number; fact: Fact }
+  | { type: "passReveal" } // decline to reveal before this trick (closes your place in the reveal window)
   | { type: "play"; cardId: number };
 
 /** Events are public. Hidden information is omitted. */
@@ -219,6 +222,7 @@ export type GameEvent =
   | { type: "signalDone"; direction: SignalDirection }
   | { type: "predicted"; seat: number; taskIndex: number; n: number | null } // n hidden (null) for secret predictions
   | { type: "communicate"; seat: number; card: Card; fact: Fact }
+  | { type: "revealPass"; seat: number }
   | { type: "play"; seat: number; card: Card; handIndex: number }
   | { type: "trickWon"; winner: number; index: number; plays: Play[] }
   | { type: "taskDone"; taskIndex: number; id: string; owner: number }
@@ -273,6 +277,8 @@ export interface PlayerView {
   target: number;
   modifiers: Modifier[];
   phase: Phase;
+  /** Seats that still have to reveal or pass before the leader may lead (empty = no reveal window). */
+  revealPending: number[];
   captain: number;
   turn: number;
   leader: number;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CAMPAIGN_TARGETS, RuleError, apply, difficultyOf, isLegal, legalActions, newGame, nextMission, taskById, trickWinner, viewFor,
+  CAMPAIGN_TARGETS, RuleError, apply, seatsToAct, difficultyOf, isLegal, legalActions, newGame, nextMission, taskById, trickWinner, viewFor,
   type Action, type GameState,
 } from "../src";
 import { C, fresh, play, playState } from "./helpers";
@@ -167,6 +167,47 @@ describe("communication", () => {
   });
 });
 
+describe("reveal window", () => {
+  const hands = [["p9", "p3", "b5", "t2"], ["p2", "b1", "g1", "t1"], ["p1", "b2", "g2", "t3"], ["p4", "b3", "g3", "t4"]];
+  const mk = () => {
+    const s = playState(hands, [{ id: "tricks-max-2", owner: 0 }], { captain: 3 });
+    s.revealPending = [0, 1, 2, 3];
+    return s;
+  };
+  it("blocks the leader until every pending seat reveals or passes", () => {
+    let s = mk();
+    expect(seatsToAct(s)).toEqual([0, 1, 2, 3]);
+    expect(legalActions(s, 3).some((a) => a.type === "play")).toBe(false);
+    throwsCode(() => apply(s, 3, { type: "play", cardId: C("p4").id }), "reveal_window");
+    expect(legalActions(s, 1).some((a) => a.type === "passReveal")).toBe(true);
+    s = apply(s, 1, { type: "passReveal" }).state;
+    throwsCode(() => apply(s, 1, { type: "passReveal" }), "not_pending");
+    s = apply(s, 0, { type: "communicate", cardId: C("p9").id, fact: "highest" }).state;
+    expect(s.revealPending).toEqual([2, 3]);
+    s = apply(s, 2, { type: "passReveal" }).state;
+    s = apply(s, 3, { type: "passReveal" }).state;
+    expect(seatsToAct(s)).toEqual([3]);
+    expect(legalActions(s, 3).some((a) => a.type === "play")).toBe(true);
+    expect(viewFor(s, 0).revealPending).toEqual([]);
+  });
+  it("opens before the first trick and again after each trick, skipping seats that already communicated", () => {
+    let s = playState([["p9", "p3", "b5", "t2"], ["p2", "b1", "g1", "t1"], ["p1", "b2", "g2", "b4"], ["p4", "b3", "g3", "t4"]], [{ id: "tricks-max-2", owner: 0 }], { captain: 3 });
+    s.commUsed[1] = true;
+    s = play(s, "p4", "p9", "p2");
+    s = apply(s, 2, { type: "play", cardId: C("p1").id }).state;
+    expect(s.trick.length).toBe(0);
+    expect(s.revealPending).toEqual([0, 2, 3]);
+    expect(seatsToAct(s)).toEqual([0, 2, 3]);
+  });
+  it("no window with noComm, and missing field (old save) means no window", () => {
+    const s = playState(hands, [{ id: "tricks-max-2", owner: 0 }], { captain: 3 });
+    expect(seatsToAct(s)).toEqual([3]);
+    expect(viewFor(s, 0).revealPending).toEqual([]);
+    const g = newGame({ numPlayers: 4, seed: 3, mode: "campaign", mission: 1 }).state;
+    expect(g.revealPending ?? []).toEqual([]);
+  });
+});
+
 describe("distress signal", () => {
   const toSignal = (n: 3 | 4 | 5 = 4, seed = 11, mission = 3) => {
     let s = fresh(n, seed, mission);
@@ -242,8 +283,7 @@ describe("mission flow", () => {
     s = play(s, "p9", "p2", "p1", "p6");
     expect(s.phase).toBe("play");
     expect(s.tasks.map((t) => t.status)).toEqual(["done", "pending"]);
-    const r = apply(s, 0, { type: "play", cardId: C("p8").id });
-    s = play(r.state, "p4", "p5", "p7");
+    s = play(s, "p8", "p4", "p5", "p7");
     expect(s.phase).toBe("missionEnd");
     expect(s.result).toMatchObject({ success: true, reason: "allDone", tricksPlayed: 2 });
     expect(s.hands[0].length).toBe(1);

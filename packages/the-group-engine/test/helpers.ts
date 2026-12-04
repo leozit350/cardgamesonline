@@ -38,7 +38,11 @@ export function playState(
 
 export function play(s: GameState, ...codes: string[]): GameState {
   let st = s;
-  for (const code of codes) st = apply(st, st.turn, { type: "play", cardId: C(code).id }).state;
+  for (const code of codes) {
+    // a reveal window between tricks: everybody declines
+    while (st.phase === "play" && st.revealPending?.length) st = apply(st, st.revealPending[0], { type: "passReveal" }).state;
+    st = apply(st, st.turn, { type: "play", cardId: C(code).id }).state;
+  }
   return st;
 }
 

@@ -597,6 +597,17 @@ token's meaning is fixed: later play may make it untrue (the "highest" card beco
 moved. The card stays in the hand and is played normally; a reminder shows that it is "told". The `noComm`
 modifier switches it off for a mission.
 
+**Reveal window.** Because one may reveal before any trick, play does not start at once: whenever a trick is
+about to begin (after the predict step, and after every trick that does not end the mission) the engine sets
+`revealPending` to every seat whose token is unused, with at least two cards and a non-summit card (never with
+`noComm`). Those seats act in parallel (`seatsToAct`): `communicate` or `{ type: "passReveal" }` removes the seat;
+the leader cannot play (`reveal_window`) until the list is empty. Seats that already communicated are skipped, so
+there is no window at all once everybody has revealed. A seat that passed may still communicate while the trick is
+empty. Old saves without the field have no window. Bots decide at once inside `pendingBotCommunication` (heuristic
+communication, else pass), computed server-side for every level; `passReveal` skips the stale-version check.
+The UI shows "Reveal a card or continue" with a "No reveal" button (plus Communicate and a client-side "Don't ask
+me again this mission" auto-pass), and others see "Waiting for X, Y to decide on revealing...".
+
 **Playing and ending.** After each trick every pending task is evaluated by `evalTask` (generic over the
 task's spec, from public information only). A task is *done* as soon as it can no longer fail and *failed* as
 soon as it can no longer succeed (early failure). A single failed task loses the mission at once; when every
@@ -659,8 +670,8 @@ with these differences:
   owner of an open prediction task must enter a number), `play`, `missionEnd`. The engine's `seatsToAct(state)` lists
   who must act; the room uses it for bots and AFK timers. Every human who still has to act has its own AFK timer;
   bots act one per alarm after a short delay; a seat taken over by a bot acts as well. A game saved by an older
-  engine version (other task ids / state shape) cannot be resumed and returns to the lobby. Communication is accepted from any human while the trick is empty; bots communicate
-  only on their own leading turn (engine decision).
+  engine version (other task ids / state shape) cannot be resumed and returns to the lobby. Communication is accepted from any human while the trick is empty; bots decide in the reveal window
+  (communicate or `passReveal`) server-side, one action per alarm with a short delay.
 - **Bots.** One action per alarm, hard bot with `budgetMs: 3` (the engine turns it into a simulated-move cap).
 - **Missions.** After `missionEnd` the server calls `nextMission` after `ADVANCE_MS` (default 10 s; any seated
   human can send `nextMission` earlier, optionally with `newTasks: true` after a loss): a win moves to the next

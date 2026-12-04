@@ -9,7 +9,7 @@ function driveMission(start: GameState, levels: BotLevel[], rng: () => number, o
   let state = start;
   for (let step = 0; state.phase !== "missionEnd"; step++) {
     if (step > 3000) throw new Error("mission did not terminate");
-    let seat = state.turn;
+    let seat = seatsToAct(state)[0] ?? state.turn;
     if (state.phase === "signal" && state.signal!.step === "pass") seat = state.signal!.picks.findIndex((p) => p === null);
     if (state.phase === "predict") seat = seatsToAct(state)[0];
     const t0 = performance.now();
@@ -184,7 +184,7 @@ describe("inhuman bot", () => {
       let state = newGame({ numPlayers: 4, seed, mode: "campaign", mission: 14 }).state;
       const rng = mulberry32(seed);
       for (let step = 0; state.phase !== "missionEnd"; step++) {
-        let seat = state.turn;
+        let seat = seatsToAct(state)[0] ?? state.turn;
         if (state.phase === "signal" && state.signal!.step === "pass") seat = state.signal!.picks.findIndex((p) => p === null);
         if (state.phase === "predict") seat = seatsToAct(state)[0];
         const t0 = performance.now();

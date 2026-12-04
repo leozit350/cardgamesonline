@@ -24,7 +24,7 @@ function drive(start: GameState, level: BotLevel, rng: () => number, budgetMs: n
         if (a) { if (!isLegal(s, seat, a)) throw new Error("illegal comm"); note(seat); s = apply(s, seat, a).state; }
       }
     }
-    let seat = s.turn;
+    let seat = seatsToAct(s)[0] ?? s.turn;
     if (s.phase === "signal" && s.signal!.step === "pass") seat = s.signal!.picks.findIndex((p) => p === null);
     if (s.phase === "predict") seat = seatsToAct(s)[0];
     const a = chooseBotAction(viewFor(s, seat), level, rng, { budgetMs });

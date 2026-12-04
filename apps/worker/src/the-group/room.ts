@@ -86,6 +86,8 @@ function parseAction(a: any): Action | null {
       return isInt(a.cardId, 0, 39) ? { type: "passCard", cardId: a.cardId } : null;
     case "communicate":
       return isInt(a.cardId, 0, 39) && typeof a.fact === "string" && FACTS.includes(a.fact) ? { type: "communicate", cardId: a.cardId, fact: a.fact as Fact } : null;
+    case "passReveal":
+      return { type: "passReveal" };
     case "play":
       return isInt(a.cardId, 0, 39) ? { type: "play", cardId: a.cardId } : null;
     default:
@@ -364,7 +366,8 @@ export class GroupRoom extends DurableObject<Env> {
         if (!s || m.status !== "playing") return this.err(ws, "bad_phase", "No game in progress");
         const action = parseAction((msg as any).action);
         if (!action || !isInt((msg as any).version, 0, 1e9)) return this.err(ws, "bad_action", "Malformed action");
-        if (msg.version !== s.version) {
+        // passReveal is idempotent and only affects the sender's own seat, so parallel confirmations never go stale
+        if (msg.version !== s.version && action.type !== "passReveal") {
           this.err(ws, "stale", "Your view is out of date");
           this.send(ws, { t: "state", view: viewFor(s, a.seat), events: [] });
           return;
@@ -582,7 +585,7 @@ export class GroupRoom extends DurableObject<Env> {
     const m = this.meta!;
     this.state = res.state;
     this.lastEvents = res.events;
-    const actor = res.events.find((e) => e.type === "taskTaken" || e.type === "taskPassed" || e.type === "signalVote" || e.type === "cardPassed" || e.type === "predicted" || e.type === "communicate" || e.type === "play") as { seat: number } | undefined;
+    const actor = res.events.find((e) => e.type === "taskTaken" || e.type === "taskPassed" || e.type === "signalVote" || e.type === "cardPassed" || e.type === "predicted" || e.type === "communicate" || e.type === "revealPass" || e.type === "play") as { seat: number } | undefined;
     this.lastActorWasBot = actor ? m.seats[actor.seat]?.kind === "bot" : true;
     // Keep the host's mission picker in step with the campaign.
     if (res.state.config.mode === "campaign") m.mission.mission = res.state.mission;

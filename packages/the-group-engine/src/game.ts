@@ -140,6 +140,20 @@ function startPlay(s: GameState): void {
   s.leader = s.captain;
   s.turn = s.captain;
   s.trick = [];
+  openReveal(s);
+}
+
+/**
+ * Reveal window: before a trick starts every seat that can still communicate must communicate or pass before the
+ * leader may lead. Seats whose token is used, with communication off, or with nothing worth saying (under two
+ * cards, only summits) are skipped; with nobody pending there is no window.
+ */
+function openReveal(s: GameState): void {
+  s.revealPending = [];
+  if (hasModifier(s, "noComm")) return;
+  s.hands.forEach((h, i) => {
+    if (!s.commUsed[i] && h.length >= 2 && h.some((c) => c.suit !== "trump")) s.revealPending!.push(i);
+  });
 }
 
 function endMission(s: GameState, events: GameEvent[], success: boolean, reason: "allDone" | "taskFailed" | "outOfOrder" | "cardsPlayed", failedTask: number | null): void {
@@ -253,13 +267,22 @@ export function apply(prev: GameState, seat: number, action: Action): ApplyResul
       if (c.suit === "trump") throw new RuleError("trump_comm", "trumps cannot be communicated");
       if (!FACTS.includes(action.fact) || !trueFacts(s.hands[seat], c).includes(action.fact)) throw new RuleError("false_fact", "that is not true of the card");
       s.commUsed[seat] = true;
+      if (s.revealPending) s.revealPending = s.revealPending.filter((x) => x !== seat);
       s.comms.push({ seat, card: c, fact: action.fact });
       events.push({ type: "communicate", seat, card: c, fact: action.fact });
+      break;
+    }
+    case "passReveal": {
+      if (s.phase !== "play" || s.trick.length > 0) throw new RuleError("bad_phase", "no reveal window now");
+      if (!s.revealPending?.includes(seat)) throw new RuleError("not_pending", "you are not asked to reveal");
+      s.revealPending = s.revealPending.filter((x) => x !== seat);
+      events.push({ type: "revealPass", seat });
       break;
     }
     case "play": {
       if (s.phase !== "play") throw new RuleError("bad_phase", "not in play");
       if (s.turn !== seat) throw new RuleError("not_your_turn", "not your turn");
+      if (s.revealPending && s.revealPending.length > 0) throw new RuleError("reveal_window", "waiting for everyone to reveal or pass");
       const hand = s.hands[seat];
       const idx = handIndexOf(hand, action.cardId);
       if (idx < 0) throw new RuleError("no_card", "card not in hand");
@@ -298,6 +321,7 @@ export function apply(prev: GameState, seat: number, action: Action): ApplyResul
       if (failed !== null) endMission(s, events, false, ooo ? "outOfOrder" : "taskFailed", failed);
       else if (s.tasks.every((t) => t.status === "done")) endMission(s, events, true, "allDone", null);
       else if (s.tricks.length >= s.totalTricks) endMission(s, events, false, "cardsPlayed", s.tasks.findIndex((t) => t.status === "pending"));
+      else openReveal(s);
       break;
     }
     default:
@@ -328,6 +352,7 @@ function canTake(s: GameState, seat: number, idx: number): boolean {
 export function seatsToAct(state: GameState): number[] {
   const n = state.config.numPlayers;
   const all = Array.from({ length: n }, (_, i) => i);
+  if (state.phase === "play" && state.trick.length === 0 && state.revealPending && state.revealPending.length > 0) return state.revealPending.slice();
   if (state.phase === "draft" || state.phase === "play") return state.turn >= 0 ? [state.turn] : [];
   if (state.phase === "signal" && state.signal) {
     if (state.signal.step === "vote") return [state.turn];
@@ -366,7 +391,8 @@ export function legalActions(state: GameState, seat: number): Action[] {
     if (state.trick.length === 0 && !state.commUsed[seat] && !hasModifier(state, "noComm")) {
       for (const c of hand) for (const f of trueFacts(hand, c)) out.push({ type: "communicate", cardId: c.id, fact: f });
     }
-    if (state.turn === seat) for (const c of legalPlays(hand, state.trick)) out.push({ type: "play", cardId: c.id });
+    if (state.revealPending?.includes(seat)) out.push({ type: "passReveal" });
+    if (state.turn === seat && !(state.revealPending && state.revealPending.length > 0)) for (const c of legalPlays(hand, state.trick)) out.push({ type: "play", cardId: c.id });
   }
   return out;
 }

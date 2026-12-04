@@ -122,6 +122,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const setCommOn = (b: boolean) => { commRef.current = b; setCommOnState(b); if (!b) setFact(null); };
   const [fact, setFact] = useState<Fact | null>(null);
   const [note, setNote] = useState("");
+  const [autoKey, setAutoKey] = useState<string | null>(null); // "no reveal" is answered automatically for this mission
   const [predSel, setPredSel] = useState<number | null>(null);
   const [dirSel, setDirSel] = useState<"left" | "right">("left");
   const [sheet, setSheet] = useState<"trick" | "cards" | "help" | null>(null);
@@ -329,7 +330,11 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const hand: CardT[] = v && v.seats[bottom].hand ? v.seats[bottom].hand! : [];
   const legal = v && me !== null ? legalCards(v, hand) : new Set<number>();
   const facts = v && me !== null && canCommunicate(v, me) ? commCards(hand) : new Map<number, Fact[]>();
-  const canPlay = !!v && free && v.phase === "play" && v.turn === me && !commOn;
+  const revealing = !!v && v.phase === "play" && v.revealPending.length > 0;
+  const myReveal = revealing && me !== null && v!.revealPending.includes(me);
+  const missionKey = v ? `${v.mission}:${v.completed}` : "";
+  const autoPass = autoKey !== null && autoKey === missionKey;
+  const canPlay = !!v && free && v.phase === "play" && v.turn === me && !commOn && !revealing;
   const canComm = !!v && free && me !== null && canCommunicate(v, me);
   const canPass = !!v && free && v.phase === "signal" && v.signal?.step === "pass" && !v.seats[bottom].picked;
   const canDraft = !!v && free && v.phase === "draft" && v.turn === me;
@@ -349,8 +354,15 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     return false;
   };
 
+  // "Don't ask me again": answer the reveal window with "No reveal" as soon as the table is idle
+  useEffect(() => {
+    if (autoPass && myReveal && free && !commOn) send({ type: "passReveal" });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPass, myReveal, free, commOn, v?.version]);
+
   const whyCard = (c: CardT): string => {
     if (!v) return "";
+    if (v.phase === "play" && v.turn === me && revealing) return "Wait until everyone has decided on revealing.";
     if (v.phase === "play" && v.turn === me && !legal.has(c.id)) return `You must follow ${v.trick[0]?.card.suit === "trump" ? "summit" : v.trick[0]?.card.suit}.`;
     if (v.phase === "play" && v.turn !== me) return `Wait for ${nameOf(v.turn, false)} to play.`;
     return "";
@@ -573,6 +585,12 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     else p1 = v.tasks.some((t) => t.owner === me && taskById(t.id).spec.kind === "predict" && t.predicted) ? "Waiting for the others to predict…" : "The others are predicting tricks…";
   } else if (v.phase === "play") {
     if (commOn) p1 = selCard ? `Tell the team something true about ${cardName(selCard)}.` : "Communicate: pick a highlighted card.";
+    else if (myReveal) p1 = v.turn === me ? "Reveal a card or continue, then you lead." : "Reveal a card or continue.";
+    else if (revealing) {
+      const who = v.revealPending.map((s) => nameOf(s, false)).join(", ");
+      p1 = `Waiting for ${who} to decide on revealing…`;
+      if (v.turn === me) p1 = `You lead next. ${p1}`;
+    }
     else if (v.turn !== me) p1 = `${nameOf(v.turn, false)} is playing…`;
     else if (selCard) { p1 = `Play ${cardName(selCard)}`; p1cls = "ok"; }
     else p1 = v.trick.length === 0 ? "You lead the trick: play any card." : `Follow ${v.trick[0].card.suit === "trump" ? "summit" : v.trick[0].card.suit} if you can.`;
@@ -600,6 +618,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
       if (canPredict) primary = { label: "Lock in", sub: predSel !== null ? String(predSel) : undefined, onClick: () => predSel !== null && send({ type: "predict", taskIndex: myPredIdx, n: predSel }), disabled: predSel === null };
     } else if (v.phase === "play") {
       if (canComm) secondary = { label: "Communicate", onClick: () => { setCommOn(true); setSel(null); } };
+      if (myReveal) primary = { label: "No reveal", onClick: () => send({ type: "passReveal" }), disabled: false };
       if (canPlay) primary = { label: "Play", sub: selCard ? cardName(selCard) : undefined, onClick: () => selCard && send({ type: "play", cardId: selCard.id }), disabled: !selCard };
     }
   }
@@ -655,6 +674,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
             <button type="button" class="grp-chip btn-chip" data-testid="open-help" onClick={() => setSheet("help")} aria-label="Help">Help</button>
             {v.phase !== "draft" && <button type="button" class="grp-chip btn-chip" data-testid="open-cards" onClick={() => setSheet("cards")} aria-label="Cards played so far">Cards</button>}
             {v.phase !== "draft" && <button type="button" class="grp-chip btn-chip" data-testid="open-tricks" onClick={() => setSheet("trick")} aria-label="Last trick and history">Tricks</button>}
+            {autoPass && v.phase === "play" && <button type="button" class="grp-chip btn-chip" data-testid="auto-pass-on" title="Reveal prompts are skipped this mission: tap to ask again" onClick={() => setAutoKey(null)}>No reveal: auto ✕</button>}
             {led && <span class="grp-chip led" title="Suit led">Led <SuitIcon suit={led} /></span>}
           </div>
           {v.phase === "draft" && (
@@ -691,7 +711,9 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
         <div class="grp-act" data-testid="actions">
           <div class="grp-prompt" role="status" aria-live="polite">
             <p class={`grp-p1 ${p1cls}`} data-testid="prompt">{p1}</p>
-            <p class="grp-p2" data-testid="last-move">{lastMove}</p>
+            {myReveal && !autoPass && !commOn && !animating && !sent
+              ? <p class="grp-p2"><button type="button" class="grp-linkbtn" data-testid="auto-pass" onClick={() => { setAutoKey(missionKey); }}>Don't ask me again this mission</button></p>
+              : <p class="grp-p2" data-testid="last-move">{lastMove}</p>}
           </div>
           <div class="grp-btns">
             <button class="btn small grp-sec" data-testid="secondary" style={{ visibility: secondary ? "visible" : "hidden" }} onClick={() => secondary?.onClick()}>{secondary?.label ?? "Skip"}</button>

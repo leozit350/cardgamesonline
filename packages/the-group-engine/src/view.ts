@@ -48,6 +48,7 @@ export function viewFor(state: GameState, seat: number | null): PlayerView {
     target: state.target,
     modifiers: state.modifiers.map((m) => ({ ...m })),
     phase: state.phase,
+    revealPending: (state.revealPending ?? []).slice(),
     captain: state.captain,
     turn: state.turn,
     leader: state.leader,
