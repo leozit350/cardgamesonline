@@ -608,6 +608,11 @@ communication, else pass), computed server-side for every level; `passReveal` sk
 The UI shows "Reveal a card or continue" with a "No reveal" button (plus Communicate and a client-side "Don't ask
 me again this mission" auto-pass), and others see "Waiting for X, Y to decide on revealing...".
 
+**Task symbols (web).** `ui/Symbols.tsx` maps every task spec to a short glyph row (card chips, colour symbols,
+number chips, a trick icon, `<=` for "won with", a cross for none/never, `=`/`>=`/`<=` counts, `#1`/`last` positions).
+Opponents' task cards are symbol chips (wrapping in a fixed-height row), own and offer cards show symbols above the
+full text, the full text is the tooltip/aria-label, and the help sheet has a legend (`LEGEND`).
+
 **Playing and ending.** After each trick every pending task is evaluated by `evalTask` (generic over the
 task's spec, from public information only). A task is *done* as soon as it can no longer fail and *failed* as
 soon as it can no longer succeed (early failure). A single failed task loses the mission at once; when every

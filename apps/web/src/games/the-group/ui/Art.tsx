@@ -1,5 +1,6 @@
 import { difficultyOf, taskById, type Card as CardT, type PlayerCount, type TaskStatus } from "@cgo/the-group-engine";
 import type { ComponentChildren } from "preact";
+import { Symbols } from "./Symbols";
 
 export interface SuitMeta { name: string; c: string; ink: string; bg: string }
 /** Four suit colours, each with its own symbol so colour is never the only cue. */
@@ -62,12 +63,13 @@ export function TaskCard({ id, n, order, status = "pending", hint, class: cls = 
   const def = taskById(id);
   const d = difficultyOf(def, n);
   return (
-    <div class={`grp-task st-${status} ${cls}`} {...rest}>
+    <div class={`grp-task st-${status} ${cls}`} title={def.text} aria-label={`${def.text}${status === "pending" ? "" : `, ${status}`}`} {...rest}>
       <span class="grp-t-dots" aria-label={`difficulty ${d}`}>{Array.from({ length: Math.min(5, d) }, (_, i) => <i key={i} />)}</span>
       {order !== undefined && <span class="grp-t-ord" aria-label={`order ${order}`}>{order}</span>}
+      <span class="grp-t-sym"><Symbols spec={def.spec} /></span>
       <span class="grp-t-text">{def.text}</span>
       {hint ? <span class="grp-t-hint">{hint}</span> : null}
-      <span class="grp-t-mini">{status === "pending" ? (order !== undefined ? order : d) : <Mark status={status} />}</span>
+      <span class="grp-t-mini">{order !== undefined && <i class="grp-t-mo">{order}</i>}<Symbols spec={def.spec} />{status !== "pending" && <Mark status={status} />}</span>
       {status !== "pending" && <span class="grp-t-mark" aria-label={status}><Mark status={status} /></span>}
       {children}
     </div>

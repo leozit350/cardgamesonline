@@ -1,3 +1,4 @@
+import { GlyphRow, LEGEND } from "./Symbols";
 import { CAMPAIGN_MISSIONS, MAX_PLAYERS, MIN_PLAYERS } from "@cgo/the-group-engine";
 
 export function HowTo({ onClose }: { onClose?: () => void }) {
@@ -15,6 +16,9 @@ export function HowTo({ onClose }: { onClose?: () => void }) {
       <h3>Talking is limited</h3>
       <p>You may not discuss your hand. Once per attempt, after the tasks are taken and before a trick starts, you can <b>communicate</b>: show one card (not a summit) and say whether it is your highest, lowest or only card of its colour. The statement stays as it was said, even when it stops being true later. Tap Communicate and pick a card, or drag a card to your communication slot; only true statements are offered.</p>
       <p><b>Reveal window.</b> You may reveal before any trick, so before each trick everybody who still can is asked to reveal or press <b>No reveal</b>; the leader plays once all have decided. Seats that have already communicated are skipped, so the pause disappears as tokens are used. “Don't ask me again this mission” answers it for you.</p>
+      <h3>Task symbols</h3>
+      <p>Every task card shows its goal as symbols (tap or hover a card for the full text). Everything is about the cards and tricks <b>you win</b>.</p>
+      <ul class="grp-legend" data-testid="symbol-legend">{LEGEND.map((e, i) => <li key={i}><GlyphRow glyphs={e.g} /><span>{e.text}</span></li>)}</ul>
       <h3>Tasks</h3>
       <p>Tap any task card to read it in full, see its progress and how it is judged. Counting tasks look at the cards inside the tricks you win. "Colour cards" never include summit cards. If a mission cannot be won because of the way the cards fell for a summit task, the cards are simply dealt again without costing an attempt. After a lost attempt you can keep the same tasks or draw new ones.</p>
       <p>While you play, the <b>Cards</b> button shows which cards are still out and the <b>Tricks</b> button shows the last trick and the earlier ones.</p>
