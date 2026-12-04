@@ -1,32 +1,36 @@
-// Frame-0 "inhuman" bot: Monte-Carlo search over sampled futures.
+// Frame-0 "inhuman" bot: determinized Monte-Carlo search with full-table rollouts.
 //
-// It plays honestly: it sees only a PlayerView. From the view it knows its own frame, the whole
-// face-up discard pile and the deck size, so the cards it cannot see (deck + opponents' frames)
-// are known exactly; it samples random orders of that unseen set ("determinizations") and plays
-// each candidate move forward with the hard heuristic as the rollout policy, scoring how fast and
-// how richly the frame completes. Opponents are modelled by the cards they consume and discard.
-// A completed frame is worth 75 + run bonus, discounted by the chance that somebody else calls first;
-// that discount also drives the "call now or keep building a longer run" decision.
+// It plays honestly: it sees only a PlayerView. From the view it knows its own frame, the whole face-up
+// discard pile (in order), the deck size and which opponent slots hold a card taken face up from the pile
+// (SeatView.known). Everything else (deck + the opponents' hidden slots) is known only as a set, so each
+// sample deals a random order of that set to the hidden slots and the deck ("determinization"). Every
+// candidate move is then played forward with ALL players simulated by the hard heuristic (the bot itself
+// follows it too, with a run-chasing mode for ascending frames) until somebody calls Frame-0. The value is
+// the points scored at that moment, so round-end timing, opponents taking our discards and call-or-chase
+// decisions come out of the simulation instead of a fixed hazard rate.
 
 import type { Action, Card, PlayerView } from "./types";
 import { RACK_SIZE } from "./playerCounts";
 import { isFrame0, prefixLength, runBonus, longestRun } from "./rules";
 import { canDrawDeck } from "./game";
 import { fillableChainFast } from "./botEval";
+import { ProbModel } from "./botProb";
 
 const WIN = 1e6;
 const HORIZON = 40; // own turns simulated per rollout
 const CHASE_TURNS = 14; // own turns a "keep building the run" rollout may continue
 const FRAME_POINTS = 75;
-const Z_SWITCH = 1.2;
-/** Chance per own turn that an opponent calls first (per opponent). Calibrated against hard bots. */
-const HAZARD_TOTAL = 0.1; // measured: hard bots end a round about every 10 own turns
-
 export interface InhumanOptions {
   budgetMs?: number;
   /** Hard cap on sampled futures per decision (work cap so tests and CI stay quick). */
   maxSamples?: number;
+  /** "rollout": hard policy inside the rollouts; "prob": draw/place by the probability model only; "hybrid": rollouts whose own policy is the probability model. */
+  mode?: "rollout" | "prob" | "hybrid";
 }
+
+/** Tunables (mutable so the benchmark script can sweep them). Thresholds are in expected draws saved. */
+export const TUNE = { takeTh: 1.0, keepTh: 0, drawMargin: 0, z: 0.8, rel: 0 };
+
 
 declare const performance: { now(): number } | undefined;
 const clock = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -80,92 +84,133 @@ function bestSlot(f: number[], card: number, cur: number, maxCard: number): void
   bp[1] = bs;
 }
 
-// ---- rollouts ----
 
-interface Model {
+// ---- simulation ----
+
+/** Weight of the opponents' points in a rollout result (0 = maximise own points only). */
+
+interface Sim {
+  n: number;
+  me: number;
   maxCard: number;
-  opp: number;
-  surv: number[]; // surv[t] = chance nobody called in the first t own turns
-  rng: () => number;
+  fr: number[][]; // working frames per seat (index = seat)
+  pile: number[]; // discard pile, top = pile[pl - 1]
+  pl: number;
+  pm: ProbModel | null; // when set, my own moves follow the probability model
+  seq: readonly number[]; // deck in draw order
+  pos: number;
 }
 
-function callValue(m: Model, f: readonly number[], t: number): number {
-  const s = m.surv[Math.min(t, m.surv.length - 1)];
-  return s * (FRAME_POINTS + runBonus(f)) + (1 - s) * RACK_SIZE * 5;
+function prefixOf(f: readonly number[]): number {
+  let k = 1;
+  while (k < RACK_SIZE && f[k] > f[k - 1]) k++;
+  return k;
 }
 
-function openValue(m: Model, f: readonly number[], t: number): number {
-  const s = m.surv[Math.min(t, m.surv.length - 1)];
-  return s * (5 * prefixLength(f) + 8) + (1 - s) * 5 * prefixLength(f);
+/** Points for everybody at a round end, from my point of view. `caller` = seat that called, -1 = nobody. */
+function settle(s: Sim, caller: number): number {
+  const mine = s.fr[s.me];
+  if (caller === s.me) {
+    let v = FRAME_POINTS + runBonus(mine);
+    if (TUNE.rel > 0) for (let o = 0; o < s.n; o++) if (o !== s.me) v -= (TUNE.rel * 5 * prefixOf(s.fr[o])) / (s.n - 1);
+    return v;
+  }
+  let v = 5 * prefixOf(mine);
+  if (TUNE.rel > 0 && caller >= 0) v -= TUNE.rel * (FRAME_POINTS + runBonus(s.fr[caller]));
+  return v;
+}
+
+/** Like bestSlot but by expected draws needed: gain = draws saved (bp[0]), slot in bp[1]. */
+function bestSlotP(pm: ProbModel, f: number[], card: number, t0: number): void {
+  let bt = Infinity;
+  let bs = 0;
+  for (let i = 0; i < RACK_SIZE; i++) {
+    const old = f[i];
+    f[i] = card;
+    const t = pm.turns(f);
+    f[i] = old;
+    if (t < bt) { bt = t; bs = i; }
+  }
+  bp[0] = t0 - bt;
+  bp[1] = bs;
+}
+
+/** One policy turn for a non-chasing player (hard policy, or the probability model for me when sim.pm is set). Returns false when the deck is empty. */
+function hardTurn(s: Sim, f: number[], mine = false): boolean {
+  const pm = mine ? s.pm : null;
+  const t0 = pm ? pm.turns(f) : Infinity;
+  const usePm = pm !== null && t0 !== Infinity;
+  const cur = usePm ? t0 : evalHard(f, s.maxCard);
+  const top = s.pile[s.pl - 1];
+  if (usePm) bestSlotP(pm as ProbModel, f, top, cur);
+  else bestSlot(f, top, cur, s.maxCard);
+  if (bp[0] > (usePm ? TUNE.takeTh : 4)) {
+    const sl = bp[1];
+    s.pile[s.pl - 1] = f[sl];
+    f[sl] = top;
+    return true;
+  }
+  if (s.pos >= s.seq.length) return false;
+  const c = s.seq[s.pos++];
+  if (usePm) bestSlotP(pm as ProbModel, f, c, cur);
+  else bestSlot(f, c, cur, s.maxCard);
+  if (bp[0] > (usePm ? TUNE.keepTh : 0.5)) {
+    const sl = bp[1];
+    s.pile[s.pl++] = f[sl];
+    f[sl] = c;
+  } else s.pile[s.pl++] = c;
+  return true;
+}
+
+/** Ascending frame, not calling yet: draw from the deck and keep the frame ascending with the longest run. */
+function buildTurn(s: Sim, f: number[]): boolean {
+  if (s.pos >= s.seq.length) return false;
+  const c = s.seq[s.pos++];
+  const runNow = longestRun(f);
+  let bs = -1;
+  let br = runNow - 1;
+  for (let i = 0; i < RACK_SIZE; i++) {
+    const old = f[i];
+    f[i] = c;
+    if (isAsc(f)) {
+      const r = longestRun(f);
+      if (r > br) {
+        br = r;
+        bs = i;
+      }
+    }
+    f[i] = old;
+  }
+  if (bs >= 0 && br >= runNow) {
+    s.pile[s.pl++] = f[bs];
+    f[bs] = c;
+  } else s.pile[s.pl++] = c;
+  return true;
 }
 
 /**
- * Plays on from a position after own turn `t` (frame `f`, discard top `top`) using sampled deck
- * order `seq` from index `pos`. `chaseBase` >= 0 means the frame was ascending and we decided not to
- * call: keep it ascending and call as soon as the run bonus beats `chaseBase`.
- * `mineFirst`: our own turn comes before the opponents' (used when evaluating "continue" at the draw step).
+ * Plays on until somebody calls. `seat` moves next. `chaseBase` >= 0: my frame is ascending and I decided not to call:
+ * keep it ascending and call as soon as the run bonus beats `chaseBase`.
  */
-function rollout(m: Model, f: number[], top: number, seq: readonly number[], pos: number, t: number, chaseBase: number, mineFirst: boolean): number {
-  const maxCard = m.maxCard;
-  let first = mineFirst;
-  const chaseEnd = t + CHASE_TURNS;
+function rollout(s: Sim, seat: number, chaseBase: number): number {
+  const chaseEnd = CHASE_TURNS;
+  let t = 0;
+  const me = s.me;
   for (;;) {
-    if (!first) {
-      if (isAsc(f)) {
-        if (chaseBase < 0 || runBonus(f) > chaseBase || t >= chaseEnd) return callValue(m, f, t);
-      }
-      if (t >= HORIZON) return openValue(m, f, t);
-      for (let o = 0; o < m.opp; o++) {
-        if (pos + 2 >= seq.length) return openValue(m, f, t);
-        const c = seq[pos++];
-        top = m.rng() < 0.5 ? c : seq[pos++];
-      }
+    const f = s.fr[seat];
+    if (seat === me) {
+      if (t >= HORIZON) return settle(s, -1);
       t++;
-    }
-    first = false;
-    if (pos + 1 >= seq.length) return openValue(m, f, t);
-    if (isAsc(f)) {
-      // building the run: draw from the deck; keep the frame ascending, never shorten the run
-      const c = seq[pos++];
-      const runNow = longestRun(f);
-      let bs = -1;
-      let br = runNow - 1;
-      for (let i = 0; i < RACK_SIZE; i++) {
-        const old = f[i];
-        f[i] = c;
-        if (isAsc(f)) {
-          const r = longestRun(f);
-          if (r > br) {
-            br = r;
-            bs = i;
-          }
-        }
-        f[i] = old;
-      }
-      if (bs >= 0 && br >= runNow) {
-        top = f[bs];
-        f[bs] = c;
-      } else top = c;
-      continue;
-    }
-    // hard policy
-    const cur = evalHard(f, maxCard);
-    bestSlot(f, top, cur, maxCard);
-    if (bp[0] > 4) {
-      const s = bp[1];
-      const old = f[s];
-      f[s] = top;
-      top = old;
+      if (isAsc(f)) {
+        if (chaseBase < 0 || runBonus(f) > chaseBase || t >= chaseEnd) return settle(s, me);
+        if (!buildTurn(s, f)) return settle(s, -1);
+      } else if (!hardTurn(s, f, true)) return settle(s, -1);
+      if (isAsc(f) && (chaseBase < 0 || runBonus(f) > chaseBase || t >= chaseEnd)) return settle(s, me);
     } else {
-      const c = seq[pos++];
-      bestSlot(f, c, cur, maxCard);
-      if (bp[0] > 0.5) {
-        const s = bp[1];
-        const old = f[s];
-        f[s] = c;
-        top = old;
-      } else top = c;
+      if (!hardTurn(s, f)) return settle(s, -1);
+      if (isAsc(f)) return settle(s, seat);
     }
+    seat = seat + 1 === s.n ? 0 : seat + 1;
   }
 }
 
@@ -198,38 +243,111 @@ export function chooseInhuman(view: PlayerView, rng: () => number, opts: Inhuman
   const ascNow = isAsc(frame);
   const deckOk = canDrawDeck(view.deckSize, view.discardCount);
 
-  // forced / trivial cases
   if (view.step === "draw" && !deckOk) return ascNow ? { type: "call" } : { type: "draw", from: "discard" };
   if (view.step === "draw" && view.discardTop === null) return { type: "draw", from: "deck" };
 
-  // cards I cannot see: everything except my frame, the discard pile and my drawn card
+  // ---- what is known: my frame, the pile, my drawn card, opponents' public slots, a flipped deck's order ----
+  const pile0 = (view.discardPile ?? view.recentDiscards).slice();
+  const flipped = view.flippedDeck ?? null;
   const seen = new Set<number>(frame);
-  const pile = view.discardPile ?? view.recentDiscards;
-  for (const c of pile) seen.add(c);
+  for (const c of pile0) seen.add(c);
   if (view.drawn && view.drawn.card !== null) seen.add(view.drawn.card);
+  const oppKnown: (number | null)[][] = [];
+  for (let o = 0; o < n; o++) {
+    const kn = o === seat ? null : view.seats[o].known;
+    oppKnown.push(o === seat ? [] : Array.from({ length: RACK_SIZE }, (_, i) => (kn ? kn[i] ?? null : null)));
+    if (kn) for (const c of kn) if (c !== null && o !== seat) seen.add(c);
+  }
+  if (flipped) for (const c of flipped) seen.add(c);
   const unseen: number[] = [];
   for (let c = 1; c <= maxCard; c++) if (!seen.has(c)) unseen.push(c);
 
-  const opp = n - 1;
-  const surv: number[] = [1];
-  for (let t = 1; t <= HORIZON + CHASE_TURNS + 2; t++) surv.push(surv[t - 1] * (1 - HAZARD_TOTAL));
-  const m: Model = { maxCard, opp, surv, rng };
+  const sim: Sim = { n, me: seat, maxCard, fr: [], pile: new Array<number>(pile0.length + 200), pl: 0, pm: null, seq: [], pos: 0 };
+  for (let o = 0; o < n; o++) sim.fr.push(new Array<number>(RACK_SIZE).fill(0));
+  const base: number[][] = [];
+  for (let o = 0; o < n; o++) base.push(new Array<number>(RACK_SIZE).fill(0));
   const buf: number[] = [];
-  const work: number[] = [];
-  const top0 = view.discardTop ?? 0;
+  let pos0 = 0;
+  let deckSeq: readonly number[] = buf;
+
+  /** Deals a random determinization: opponents' hidden slots (and, without a flip, the deck order) from the unseen set. */
+  const deal = (): void => {
+    shuffled(unseen, rng, buf);
+    let k = 0;
+    for (let o = 0; o < n; o++) {
+      if (o === seat) continue;
+      for (let i = 0; i < RACK_SIZE; i++) {
+        const kc = oppKnown[o][i];
+        base[o][i] = kc !== null ? kc : buf[k++] ?? 1;
+      }
+    }
+    if (flipped) {
+      deckSeq = flipped;
+      pos0 = 0;
+    } else {
+      deckSeq = buf;
+      pos0 = k;
+      // Opponents have played turns already: their hidden slots are better than random. Replay their turns with the hard
+      // policy, drawing from the unseen pool (replaced cards go back into it), never touching slots known from the pile.
+      for (let o = 0; o < n; o++) {
+        if (o === seat || turnsOf[o] === 0) continue;
+        const f = base[o];
+        for (let t = 0; t < turnsOf[o]; t++) {
+          const ci = k + Math.floor(rng() * (buf.length - k));
+          if (ci >= buf.length) break;
+          const c = buf[ci];
+          const cur = evalHard(f, maxCard);
+          let bg = -Infinity;
+          let bs = -1;
+          for (let i = 0; i < RACK_SIZE; i++) {
+            if (oppKnown[o][i] !== null) continue;
+            const old = f[i];
+            f[i] = c;
+            const g = evalHard(f, maxCard) - cur;
+            f[i] = old;
+            if (g > bg) { bg = g; bs = i; }
+          }
+          if (bs >= 0 && bg > 0.5) {
+            buf[ci] = f[bs];
+            f[bs] = c;
+          }
+        }
+      }
+    }
+  };
+  /** Resets the simulation to the dealt position before my candidate move. */
+  const prep = (): number[] => {
+    for (let o = 0; o < n; o++) {
+      const src = o === seat ? frame : base[o];
+      const dst = sim.fr[o];
+      for (let i = 0; i < RACK_SIZE; i++) dst[i] = src[i];
+    }
+    for (let i = 0; i < pile0.length; i++) sim.pile[i] = pile0[i];
+    sim.pl = pile0.length;
+    sim.seq = deckSeq;
+    sim.pos = pos0;
+    return sim.fr[seat];
+  };
+  const next = (seat + 1) % n;
+  const mode = opts.mode ?? "hybrid";
+  const pm = mode === "rollout" ? null : new ProbModel(maxCard, flipped ? unseen.concat(flipped) : unseen);
+  sim.pm = mode === "hybrid" ? pm : null;
+  const turnsOf: number[] = new Array<number>(n).fill(0);
+  for (let i = 0; i < view.turnsThisRound; i++) turnsOf[(view.startSeat + i) % n]++;
 
   // Batches of samples until time or work cap runs out. fn adds each candidate's value for one sampled
-  // future into vals; the loop keeps paired differences against candidate `base` (the hard policy's own choice).
-  const sampleLoop = (candidates: number, base: number, fn: (seq: number[], vals: number[]) => void): { sums: number[]; count: number; pick: () => number } => {
+  // future into vals; the loop keeps paired differences against candidate `baseIdx` (the hard policy's own choice).
+  const sampleLoop = (candidates: number, baseIdx: number, fn: (vals: number[]) => void): { pick: () => number } => {
     const sums = new Array<number>(candidates).fill(0);
     const sq = new Array<number>(candidates).fill(0);
     const vals = new Array<number>(candidates).fill(0);
     let count = 0;
     while (count < cap) {
       for (let b = 0; b < 8 && count < cap; b++, count++) {
-        fn(shuffled(unseen, rng, buf), vals);
+        deal();
+        fn(vals);
         for (let k = 0; k < candidates; k++) {
-          const d = vals[k] - vals[base];
+          const d = vals[k] - vals[baseIdx];
           sums[k] += d;
           sq[k] += d * d;
         }
@@ -238,36 +356,30 @@ export function chooseInhuman(view: PlayerView, rng: () => number, opts: Inhuman
     }
     // Move off the hard policy's choice only when the paired advantage is statistically clear (noise guard).
     const pick = (): number => {
-      let bi = base;
+      let bi = baseIdx;
       let bz = 0;
       for (let k = 0; k < candidates; k++) {
-        if (k === base || count < 2) continue;
+        if (k === baseIdx || count < 2) continue;
         const mean = sums[k] / count;
         const varr = Math.max(1e-9, (sq[k] / count - mean * mean) / (count - 1));
         const z = mean / Math.sqrt(varr);
-        if (mean > 0 && z > Z_SWITCH && z > bz) { bz = z; bi = k; }
+        if (mean > 0 && z > TUNE.z && z > bz) { bz = z; bi = k; }
       }
       return bi;
     };
-    return { sums, count, pick };
-  };
-  const copy = (): number[] => {
-    for (let i = 0; i < RACK_SIZE; i++) work[i] = frame[i];
-    return work;
+    return { pick };
   };
 
   // --- ascending frame: call now, or keep building a longer run? ---
   if (view.step === "call" || (view.step === "draw" && ascNow)) {
-    const base = runBonus(frame);
-    const callV = FRAME_POINTS + base;
-    // Nothing to gain: a run of 6+ is the maximum, and short of a decent chance of improving, take the points.
-    if (base >= 400 || view.deckSize < 8) return { type: "call" };
+    const baseBonus = runBonus(frame);
+    if (baseBonus >= 400 || view.deckSize < 8) return { type: "call" };
+    const callV = FRAME_POINTS + baseBonus;
     const mineFirst = view.step === "draw";
-    // candidate 0 = call now (fixed value), candidate 1 = keep building
-    const r = sampleLoop(2, 0, (seq, vals) => {
-      const f = copy();
+    const r = sampleLoop(2, 0, (vals) => {
+      prep();
       vals[0] = callV;
-      vals[1] = rollout(m, f, top0, seq, 0, 0, base, mineFirst);
+      vals[1] = rollout(sim, mineFirst ? seat : next, baseBonus);
     });
     if (r.pick() === 1) return view.step === "call" ? { type: "pass" } : { type: "draw", from: "deck" };
     return { type: "call" };
@@ -276,30 +388,69 @@ export function chooseInhuman(view: PlayerView, rng: () => number, opts: Inhuman
   // --- draw step: discard pile or deck ---
   if (view.step === "draw") {
     const dc = view.discardTop as Card;
+    const cur = evalHard(frame, maxCard);
     const hardTakesDiscard = (() => {
-      const f = copy();
-      bestSlot(f, dc, evalHard(frame, maxCard), maxCard);
+      const f = frame.slice();
+      bestSlot(f, dc, cur, maxCard);
       return bp[0] > 4;
     })();
-    const r = sampleLoop(2, hardTakesDiscard ? 0 : 1, (seq, sums) => {
-      // option 0: take the discard card, hard-placement
-      const cur = evalHard(frame, maxCard);
-      let f = copy();
+    let probTakes: boolean | null = null;
+    if (pm) {
+      const t0 = pm.turns(frame);
+      if (t0 !== Infinity) {
+        const f = frame.slice();
+        const best = (card: number): number => {
+          let bt = t0;
+          for (let i = 0; i < RACK_SIZE; i++) {
+            const old = f[i];
+            f[i] = card;
+            const t = pm.turns(f);
+            f[i] = old;
+            if (t < bt) bt = t;
+          }
+          return bt; // discarding the card instead keeps t0
+        };
+        // the discard card must be placed (cannot be thrown back): its cost is the best slot, even if worse than t0
+        let td = Infinity;
+        for (let i = 0; i < RACK_SIZE; i++) {
+          const old = f[i];
+          f[i] = dc;
+          const t = pm.turns(f);
+          f[i] = old;
+          if (t < td) td = t;
+        }
+        let tk = 0;
+        if (flipped) tk = best(flipped[0]);
+        else {
+          for (const c of unseen) tk += best(c);
+          tk /= Math.max(1, unseen.length);
+        }
+        probTakes = td < tk - TUNE.drawMargin;
+      }
+    }
+    if (mode === "prob" && probTakes !== null) return { type: "draw", from: probTakes ? "discard" : "deck" };
+    const r = sampleLoop(2, (mode === "hybrid" && probTakes !== null ? probTakes : hardTakesDiscard) ? 0 : 1, (vals) => {
+      // option 0: take the discard card, hard placement
+      let f = prep();
       bestSlot(f, dc, cur, maxCard);
       let s = bp[1];
-      let old = f[s];
+      sim.pile[sim.pl - 1] = f[s];
       f[s] = dc;
-      sums[0] = isAsc(f) ? callValue(m, f, 1) : rollout(m, f, old, seq, 0, 1, -1, false);
+      vals[0] = isAsc(f) ? settle(sim, seat) : rollout(sim, next, -1);
       // option 1: deck card, placed or discarded by the hard policy
-      f = copy();
-      const c = seq[0];
+      f = prep();
+      if (sim.pos >= sim.seq.length) { vals[1] = -1e3; return; }
+      const c = sim.seq[sim.pos++];
       bestSlot(f, c, cur, maxCard);
       if (bp[0] > 0.5) {
         s = bp[1];
-        old = f[s];
+        sim.pile[sim.pl++] = f[s];
         f[s] = c;
-        sums[1] = isAsc(f) ? callValue(m, f, 1) : rollout(m, f, old, seq, 1, 1, -1, false);
-      } else sums[1] = rollout(m, f, c, seq, 1, 1, -1, false);
+        vals[1] = isAsc(f) ? settle(sim, seat) : rollout(sim, next, -1);
+      } else {
+        sim.pile[sim.pl++] = c;
+        vals[1] = rollout(sim, next, -1);
+      }
     });
     return { type: "draw", from: r.pick() === 0 ? "discard" : "deck" };
   }
@@ -308,10 +459,9 @@ export function chooseInhuman(view: PlayerView, rng: () => number, opts: Inhuman
   const drawn = (view.drawn as { from: "deck" | "discard"; card: number }).card;
   const fromDeck = view.drawn?.from === "deck";
   const cur = evalHard(frame, maxCard);
-  // candidate slots: the 4 best by heuristic gain plus any that complete the frame / keep it ascending
   const gains: { s: number; g: number }[] = [];
   {
-    const f = copy();
+    const f = frame.slice();
     for (let s = 0; s < RACK_SIZE; s++) {
       const old = f[s];
       f[s] = drawn;
@@ -320,22 +470,40 @@ export function chooseInhuman(view: PlayerView, rng: () => number, opts: Inhuman
     }
   }
   gains.sort((a, b) => b.g - a.g);
-  const slots = gains.slice(0, 4).map((x) => x.s);
-  const cands: number[] = slots.slice(); // slot index, or -1 = discard the drawn card
+  const cands: number[] = gains.slice(0, 4).map((x) => x.s); // slot index, or -1 = discard the drawn card
   if (fromDeck) cands.push(-1);
   if (cands.length === 1) return { type: "place", slot: cands[0] };
+  let probBk = -1;
+  if (pm) {
+    const f = frame.slice();
+    let bt = Infinity;
+    let bk = -2;
+    cands.forEach((sl, k) => {
+      let t: number;
+      if (sl >= 0) {
+        const old = f[sl];
+        f[sl] = drawn;
+        t = isAsc(f) ? -1 : pm.turns(f);
+        f[sl] = old;
+      } else t = pm.turns(f);
+      if (t < bt - (sl === -1 ? 0 : 0)) { bt = t; bk = k; }
+    });
+    if (bk >= 0 && bt !== Infinity) {
+      probBk = bk;
+      if (mode === "prob") return cands[bk] >= 0 ? { type: "place", slot: cands[bk] } : { type: "discard" };
+    }
+  }
   const chaseBase = ascNow ? runBonus(frame) : -1;
   const hardKeeps = !fromDeck || gains[0].g > 0.5;
-  const r = sampleLoop(cands.length, hardKeeps ? 0 : cands.length - 1, (seq, sums) => {
+  const r = sampleLoop(cands.length, mode === "hybrid" && probBk >= 0 ? probBk : hardKeeps ? 0 : cands.length - 1, (vals) => {
     for (let k = 0; k < cands.length; k++) {
-      const f = copy();
+      const f = prep();
       const s = cands[k];
-      let top: number;
       if (s >= 0) {
-        top = f[s];
+        sim.pile[sim.pl++] = f[s];
         f[s] = drawn;
-      } else top = drawn;
-      sums[k] = isAsc(f) ? callValue(m, f, 1) : rollout(m, f, top, seq, 0, 1, s < 0 ? chaseBase : -1, false);
+      } else sim.pile[sim.pl++] = drawn;
+      vals[k] = isAsc(f) ? settle(sim, seat) : rollout(sim, next, s < 0 ? chaseBase : -1);
     }
   });
   const bi = r.pick();

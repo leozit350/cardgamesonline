@@ -69,6 +69,24 @@ describe("inhuman bot", () => {
   });
 });
 
+describe("inhuman bot with public knowledge", () => {
+  it("handles opponents' known slots and a flipped deck with legal moves", () => {
+    let s: GameState = newGame({ numPlayers: 3, seed: 11 }).state;
+    const rng = mulberry32(5);
+    // play until the deck runs dry (hard bots keep the game going) with a tiny deck forced early
+    s = { ...s, deck: s.deck.slice(0, 6) };
+    let sawFlip = false;
+    for (let i = 0; i < 300 && s.phase === "play"; i++) {
+      const v = viewFor(s, s.turn);
+      if (v.flippedDeck) sawFlip = true;
+      const a = chooseBotAction(v, "inhuman", rng, { budgetMs: 50, maxSamples: 8 });
+      expect(legalActions(s, s.turn).some((x) => JSON.stringify(x) === JSON.stringify(a))).toBe(true);
+      s = apply(s, s.turn, a).state;
+    }
+    expect(sawFlip).toBe(true);
+  });
+});
+
 describe("inhuman strength", () => {
   const games = Number(process.env.INH_GAMES ?? 0) || (process.env.BOT_STRENGTH ? 100 : 0);
   const samples = Number(process.env.INH_SAMPLES ?? 60);

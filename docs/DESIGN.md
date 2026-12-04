@@ -225,6 +225,18 @@ player with perfect memory. `PlayerView.flippedDeck` exposes it (remaining deck,
 original hidden deck is in use); `GameState.deckFlipped` marks it. Bots use it; the human UI does not show it.
 `PlayerState.shown` / `SeatView.known` list the opponent slots holding a card that was taken face up from the pile.
 
+### Frame-0 inhuman bot
+
+`botInhuman.ts` (`CLIENT_BOT_BUDGET_MS.inhuman`, browser only). Honest: it sees a `PlayerView` only. Each decision samples
+determinizations of the hidden cards (the unseen set dealt to opponents' hidden slots and the deck order; slots in
+`SeatView.known` are fixed, opponents are replayed for the turns they have already taken so their frames are not random,
+and a `flippedDeck` is used as the exact deck order). Every candidate move is played forward with all seats simulated until
+somebody calls, scoring the real points at that moment (so round-end timing, discards given to opponents and call-or-chase
+come out of the simulation). The bot's own moves in the rollouts follow `botProb.ts`: the expected number of draws still
+needed to complete the frame, computed from exact counts of the unseen values that fit each gap. It leaves the baseline
+(probability-model) choice only when the paired advantage is statistically clear. `scripts/bench.ts` is the head-to-head
+benchmark (not part of CI); `botInhumanV1.ts` is a frozen copy of the previous bot used only as its baseline.
+
 ### Frame-0 server
 
 - Own Durable Objects `Frame0Room` / `Frame0Lobby` (bindings `FRAME0_ROOM` / `FRAME0_LOBBY`,
