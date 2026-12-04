@@ -239,3 +239,12 @@
 .wf-qico { width: 28px; height: 28px; flex: none; color: #fff; background: #3b5e4a; border-radius: 8px; padding: 3px; }
 .wf-qfoot { font-size: .78rem; margin: 8px 0; opacity: .8; }
 .wf-qrow { display: flex; justify-content: space-between; gap: 8px; }
+
+/* docked rules panel (wide screens): the table keeps the remaining width, nothing is covered */
+.wf-qbtn.on { background: var(--accent); color: var(--accent-ink); }
+.wf-qdock { position: fixed; top: 0; right: 0; bottom: 0; width: 310px; z-index: 40; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 16px; background: var(--card, #fff9ec); color: var(--ink); border-left: 2px solid var(--pl-line); box-shadow: -6px 0 24px rgba(0,0,0,.18); }
+.wf-qdock h2 { margin: 0 0 6px; font-size: 1.1rem; padding-right: 36px; }
+.wf-qx { position: absolute; top: 8px; right: 10px; min-width: 30px; font-size: 1.1rem; line-height: 1; }
+.wf-table.wf-docked { padding-right: 310px;
+  --cw: clamp(56px, min(calc((100vw - 310px - 40px) / 6.1), calc((100dvh - 380px) / 3.75)), 112px);
+  --ow: calc(var(--cw) * .5); --tw: calc(var(--cw) * 1.1); --dw: calc(var(--cw) * .95); }

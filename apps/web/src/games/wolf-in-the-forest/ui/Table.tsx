@@ -9,6 +9,7 @@ import { useRerender } from "../../../shared/hooks";
 import { Card, CardBack, CardFace, Logo, POWER, SUIT, SuitIcon, cardName } from "./Art";
 import { analyze, isLegalCard, type Analysis } from "./logic";
 import { Quickref } from "./Quickref";
+import { useRules } from "./dock";
 import { Presence, Spectating } from "./Presence";
 import { GameOver, RoundResults } from "./Results";
 
@@ -30,6 +31,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   const tick = useCtrl(ctrl);
   const [rr] = useRerender();
   const rootRef = useRef<HTMLDivElement>(null);
+  const rules = useRules();
   const [shown, setShown] = useState<PlayerView | null>(null);
   const shownRef = useRef<PlayerView | null>(null);
   const busy = useRef(false);
@@ -375,7 +377,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
   } else caption = `${SUIT[trump].name} is trump. ${nameOf(leader)} ${leader === me ? "lead" : "leads"} the next trick.`;
 
   return (
-    <div class={`wf wf-page wf-table ${myTurn ? "my-turn" : ""} ${drag ? "wf-dragging" : ""}`} ref={rootRef} data-phase={v.phase} data-testid="table">
+    <div class={`wf wf-page wf-table ${rules.showDock ? "wf-docked" : ""} ${myTurn ? "my-turn" : ""} ${drag ? "wf-dragging" : ""}`} ref={rootRef} data-phase={v.phase} data-testid="table">
       <header class="wf-head">
         <button class="btn ghost small" onClick={onLeave} aria-label="Leave game">Leave</button>
         <Logo height={24} />
