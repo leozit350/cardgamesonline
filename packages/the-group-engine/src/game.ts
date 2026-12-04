@@ -1,12 +1,11 @@
 import type { Action, ApplyResult, Card, Fact, GameConfig, GameEvent, GameState, Modifier, SignalChoice, TaskInstance } from "./types";
 import { DECK_SIZE, PLAYER_COUNT_RULES, SUITS, SUIT_MAX, isPlayerCount, type PlayerCount } from "./playerCounts";
-import { RuleError, buildDeck, cardById, legalPlays, sortHand, trickWinner, trueFacts } from "./rules";
+import { RuleError, TRUMP4_ID, buildDeck, cardById, legalPlays, sortHand, trickWinner, trueFacts } from "./rules";
 import { clone } from "./clone";
 import { makeRng, shuffle } from "./rng";
 import { buildOffer, dealIsDead, isCaptainBarred, resolveTasks, taskById } from "./tasks";
 import { campaignModifiers, campaignTarget, clampMission, clampTarget } from "./missions";
 
-const TRUMP4_ID = SUITS.length * SUIT_MAX + 3;
 const FACTS: readonly Fact[] = ["highest", "lowest", "only"];
 
 export function hasModifier(state: Pick<GameState, "modifiers">, type: Modifier["type"]): boolean {

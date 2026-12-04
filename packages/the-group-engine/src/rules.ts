@@ -81,3 +81,6 @@ export function trueFacts(hand: readonly Card[], card: Card): Fact[] {
 export function isSuit(s: unknown): s is Suit {
   return typeof s === "string" && (SUITS as readonly string[]).includes(s);
 }
+
+/** Card id of the summit 4: whoever is dealt it is the captain. */
+export const TRUMP4_ID = SUITS.length * SUIT_MAX + 3;

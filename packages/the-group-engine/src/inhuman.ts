@@ -10,7 +10,7 @@
 
 import type { Action, Card, Fact, PlayerView, TaskInstance } from "./types";
 import { DECK_SIZE } from "./playerCounts";
-import { cardById, trueFacts } from "./rules";
+import { TRUMP4_ID, cardById, trueFacts } from "./rules";
 import { isCaptainBarred, taskById } from "./tasks";
 import { predictTricks } from "./taskAi";
 import { buildCtx, chooseTask, cloneCtx, finishRollout, pendingTargets, rankCards, rollout, sampleHands, suitIndexOf, type BotOptions, type Ctx } from "./bot";
@@ -141,12 +141,15 @@ function shuffleInPlace<T>(a: T[], rnd: () => number): T[] {
 function sampleDraftDeal(v: PlayerView, me: number, hand: readonly Card[], rnd: () => number): Card[][] {
   const mine = new Set(hand.map((c) => c.id));
   const rest: Card[] = [];
-  for (let id = 0; id < DECK_SIZE; id++) if (!mine.has(id)) rest.push(cardById(id));
+  // the captain holds the summit 4 by definition
+  const t4 = me !== v.captain;
+  for (let id = 0; id < DECK_SIZE; id++) if (!mine.has(id) && !(t4 && id === TRUMP4_ID)) rest.push(cardById(id));
   shuffleInPlace(rest, rnd);
   let pos = 0;
   return v.seats.map((s, i) => {
     if (i === me) return hand.slice();
-    const h = rest.slice(pos, pos + s.handCount);
+    const h = i === v.captain && t4 ? [cardById(TRUMP4_ID), ...rest.slice(pos, pos + s.handCount - 1)] : rest.slice(pos, pos + s.handCount);
+    if (i === v.captain && t4) { pos += s.handCount - 1; return h; }
     pos += s.handCount;
     return h;
   });

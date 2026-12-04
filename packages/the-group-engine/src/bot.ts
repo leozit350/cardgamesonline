@@ -12,6 +12,7 @@
 
 import type { Action, Card, Fact, GameState, Play, PlayerView, TaskInstance, TaskSpec, TrickRecord } from "./types";
 import { DECK_SIZE, SUITS } from "./playerCounts";
+import { TRUMP4_ID } from "./rules";
 import { beats, cardById, legalPlays, suitIndex, trickWinner, trueFacts } from "./rules";
 import { conflictFlags, difficultyOf, isCaptainBarred, resolveTasks, targetCards, taskById, type EvalCtx } from "./tasks";
 import { desireIfWins, handFit, liability as liabilityOf, predictTricks } from "./taskAi";
@@ -107,6 +108,8 @@ export function buildCtx(v: PlayerView): Ctx {
     else if (c.fact === "lowest") ctx.lo[c.seat][si] = Math.max(ctx.lo[c.seat][si], c.card.value + 1);
     else ctx.hi[c.seat][si] = 0;
   }
+  // the captain is whoever was dealt the summit 4 (and summits are never passed): public from the start
+  if (v.viewer !== v.captain && !ctx.played[TRUMP4_ID]) ctx.loc[TRUMP4_ID] = v.captain;
   if (v.signal && v.signal.sent && v.signal.sentTo !== null && !ctx.played[v.signal.sent.id]) ctx.loc[v.signal.sent.id] = v.signal.sentTo;
   return ctx;
 }
