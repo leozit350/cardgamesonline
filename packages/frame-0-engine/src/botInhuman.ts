@@ -329,7 +329,8 @@ export function chooseInhuman(view: PlayerView, rng: () => number, opts: Inhuman
     return sim.fr[seat];
   };
   const next = (seat + 1) % n;
-  const mode = opts.mode ?? "hybrid";
+  // Measured: the probability policy inside the rollouts helps in 2-player games; with 3-4 players the hard policy is better.
+  const mode = opts.mode ?? (n === 2 ? "hybrid" : "rollout");
   const pm = mode === "rollout" ? null : new ProbModel(maxCard, flipped ? unseen.concat(flipped) : unseen);
   sim.pm = mode === "hybrid" ? pm : null;
   const turnsOf: number[] = new Array<number>(n).fill(0);

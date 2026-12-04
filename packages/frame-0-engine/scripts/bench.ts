@@ -19,7 +19,7 @@ function decide(kind: string, v: PlayerView, rng: () => number): Action {
   const t = performance.now();
   let a: Action;
   if (kind === "v1") a = chooseInhumanV1(v, rng, { budgetMs: BUDGET.v1 * scale });
-  else if (kind === "new" || kind === "newr" || kind === "newh" || kind === "newp") a = chooseBotAction(v, "inhuman", rng, { budgetMs: BUDGET.new * scale, mode: kind === "newr" ? "rollout" : kind === "newp" ? "prob" : "hybrid" } as never);
+  else if (kind === "new" || kind === "newr" || kind === "newh" || kind === "newp") a = chooseBotAction(v, "inhuman", rng, { budgetMs: BUDGET.new * scale, mode: kind === "newr" ? "rollout" : kind === "newp" ? "prob" : kind === "newh" ? "hybrid" : undefined } as never);
   else a = chooseBotAction(v, kind as "hard" | "normal", rng, {});
   (times[kind] ??= []).push(performance.now() - t);
   return a;
