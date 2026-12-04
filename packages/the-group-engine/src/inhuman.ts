@@ -13,7 +13,7 @@ import { DECK_SIZE } from "./playerCounts";
 import { TRUMP4_ID, cardById, trueFacts } from "./rules";
 import { isCaptainBarred, taskById } from "./tasks";
 import { predictTricks } from "./taskAi";
-import { buildCtx, chooseTask, cloneCtx, finishRollout, pendingTargets, rankCards, rollout, sampleHands, suitIndexOf, type BotOptions, type Ctx } from "./bot";
+import { buildCtx, chooseTask, commProtect, cloneCtx, finishRollout, pendingTargets, rankCards, rollout, sampleHands, suitIndexOf, type BotOptions, type Ctx } from "./bot";
 
 declare const performance: { now(): number } | undefined;
 
@@ -96,6 +96,7 @@ function commCandidates(ctx: Ctx, me: number, hand: readonly Card[]): { card: Ca
     for (const f of trueFacts(hand, c)) {
       let s = 0;
       for (const t of targets) if (t.ref.suit === c.suit && t.ref.value === c.value) s += t.owner === me ? 0.8 : 3;
+      s += commProtect(ctx, me, c, f);
       if (f === "only") s += 0.3 + 0.1 * c.value;
       else if (f === "highest") s += 0.1 * c.value;
       else s += 0.1 * (10 - c.value);
@@ -183,7 +184,7 @@ function completeDraft(v: PlayerView, me: number, first: Action, hands: Card[][]
   }
   if (tasks.some((t) => t.owner === null)) return null;
   for (const t of tasks) {
-    if (taskById(t.id).spec.kind === "predict" && t.owner !== null) t.prediction = predictTricks(hands[t.owner], n);
+    if (taskById(t.id).spec.kind === "predict" && t.owner !== null) t.prediction = predictTricks(hands[t.owner], n, tasks.filter((o, k) => o.owner === t.owner && o !== t).map((o) => taskById(o.id).spec));
   }
   return tasks;
 }

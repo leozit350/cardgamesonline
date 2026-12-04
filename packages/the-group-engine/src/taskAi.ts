@@ -4,7 +4,7 @@
 import type { Card, CardRef, Play, TaskInstance, TaskSpec } from "./types";
 import { SUITS } from "./playerCounts";
 import { matches } from "./rules";
-import { winsOf, type EvalCtx } from "./tasks";
+import { claimOf, winsOf, type EvalCtx } from "./tasks";
 import { referenceSeat } from "./tasks";
 
 const count = (plays: readonly Play[], f: (x: Card) => boolean) => plays.filter((p) => f(p.card)).length;
@@ -28,10 +28,42 @@ export function expectedTricks(hand: readonly Card[], n: number): number {
   return Math.min(total, strength);
 }
 
-/** The bot's announced trick count for a predict task. */
-export function predictTricks(hand: readonly Card[], n: number): number {
+/** expectedTricks scaled so that the average hand matches the average share of the tricks (for drafting). */
+export function calibratedTricks(hand: readonly Card[], n: number): number {
   const total = Math.max(1, Math.floor(40 / n));
-  return Math.max(0, Math.min(total, Math.round(expectedTricks(hand, n) * 0.95)));
+  let strength = 0;
+  for (const c of hand) {
+    if (c.suit === "trump") strength += c.value >= 3 ? 0.9 : 0.5;
+    else if (c.value === 9) strength += 0.7;
+    else if (c.value === 8) strength += 0.35;
+    else if (c.value === 7) strength += 0.12;
+  }
+  return Math.min(total, (strength * total) / 7.5);
+}
+
+/** Rough P(X >= k) for a trick count around `mean`. */
+function probAtLeast(mean: number, k: number, sd = 1.2): number {
+  const z = (mean - (k - 0.5)) / sd;
+  return 1 / (1 + Math.exp(-1.7 * z));
+}
+
+/**
+ * The bot's announced trick count for a predict task. `others` are the owner's other tasks: the announced number
+ * must stay inside the trick counts all of them allow (e.g. "exactly three tricks in a row" needs at least three).
+ */
+export function predictTricks(hand: readonly Card[], n: number, others: readonly TaskSpec[] = []): number {
+  const total = Math.max(1, Math.floor(40 / n));
+  const guess = Math.max(0, Math.min(total, Math.round(expectedTricks(hand, n) * 0.95)));
+  let lo = 0;
+  let hi = total;
+  for (const sp of others) {
+    if (sp.kind === "predict") continue;
+    const c = claimOf(sp, total);
+    lo = Math.max(lo, c.min);
+    hi = Math.min(hi, c.max);
+  }
+  if (lo > hi) return Math.max(0, Math.min(total, guess));
+  return Math.max(lo, Math.min(hi, guess));
 }
 
 /**
@@ -125,6 +157,11 @@ export function desireIfWins(spec: TaskSpec, owner: number, seat: number, c: Eva
       return plays.every((p) => p.card.suit !== "trump" || spec.values.includes(p.card.value)) ? 0.8 : -1;
     }
     case "winWithTrump": return isOwner ? 0.2 : 0;
+    case "trickNumber": {
+      // the winner of the trick before leads the target trick: that should be the owner (or someone who helps him)
+      if (tricks.length !== spec.k - 2) return 0;
+      return isOwner ? 0.6 : -0.25;
+    }
     case "onlyLastTrick": case "onlyFirstTrick": return isOwner ? -1 : 0;
     case "trickOdd": case "trickEven": {
       if (!isOwner) return 0;
@@ -152,15 +189,15 @@ export function handFit(spec: TaskSpec, hand: readonly Card[], n: number, isCapt
     case "winCards":
       return spec.cards.filter(has).length / spec.cards.length - 0.2;
     case "winCardWith":
-      return (has(spec.target) ? -0.4 : 0.1) + (has(spec.using) ? 0.5 : -0.5);
+      return (has(spec.target) ? -0.4 : 0.1) + (has(spec.using) ? 0.5 : -1);
     case "winCardWithTrump":
-      return (trumps > 0 ? 0.4 : -0.5) + (has(spec.target) ? -0.4 : 0.1);
+      return (trumps > 0 ? 0.4 : -1.2) + (has(spec.target) ? -0.4 : 0.1);
     case "winValueWith": {
       const u = hand.filter((c) => c.suit !== "trump" && c.value === spec.using);
-      return (u.length ? 0.2 + 0.05 * spec.using : -0.4) - (hand.some((c) => c.suit !== "trump" && c.value === spec.target) && spec.target !== spec.using ? 0.2 : 0);
+      return (u.length ? 0.2 + 0.05 * spec.using : -1) - (hand.some((c) => c.suit !== "trump" && c.value === spec.target) && spec.target !== spec.using ? 0.2 : 0);
     }
     case "trickWithValue":
-      return hand.some((c) => c.suit !== "trump" && c.value === spec.value) ? 0.25 + 0.04 * spec.value : -0.3;
+      return hand.some((c) => c.suit !== "trump" && c.value === spec.value) ? 0.25 + 0.04 * spec.value : -1;
     case "winCardLast":
       return has(spec.card) ? 0.2 : -0.3;
     case "valueCount":
@@ -172,9 +209,9 @@ export function handFit(spec: TaskSpec, hand: readonly Card[], n: number, isCapt
     case "exactTricks":
       return 1 - Math.abs(exp - spec.n) / 2;
     case "atLeastTricks":
-      return exp >= spec.n ? 0.8 : 1 - (spec.n - exp) / 2;
+      return 2 * probAtLeast(calibratedTricks(hand, n), spec.n) - 1;
     case "atMostTricks":
-      return exp <= spec.n ? 0.8 : 1 - (exp - spec.n) / 2;
+      return 2 * (1 - probAtLeast(calibratedTricks(hand, n), spec.n + 1)) - 1;
     case "predict":
       return spec.hidden ? 0.1 : 0.35;
     case "mostTricks":
@@ -213,11 +250,14 @@ export function handFit(spec: TaskSpec, hand: readonly Card[], n: number, isCapt
     case "noHighWin":
       return 0.5 - 0.3 * hand.filter((c) => c.suit !== "trump" && c.value >= spec.min).length;
     case "exactTrumps":
+      if (spec.n > 0 && trumps === 0) return -1;
       return 1 - Math.abs(trumps - spec.n) / 2;
     case "onlyTrumps":
-      return hand.filter((c) => c.suit === "trump" && !spec.values.includes(c.value)).length > 0 ? -0.5 : spec.values.some((v) => has({ suit: "trump", value: v })) ? 0.6 : 0;
+      // the winner of the highest wanted summit plays it: the owner must hold it
+      if (!has({ suit: "trump", value: Math.max(...spec.values) })) return -1;
+      return hand.filter((c) => c.suit === "trump" && !spec.values.includes(c.value)).length > 0 ? -0.2 : 0.6;
     case "winWithTrump":
-      return trumps > 0 ? 0.4 : -0.3;
+      return trumps >= spec.n ? 0.4 : -1;
     case "firstTrick":
       return isCaptain ? 0.9 : -0.2;
     case "firstTricks":

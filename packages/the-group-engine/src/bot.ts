@@ -38,6 +38,8 @@ export interface BotOptions {
 /** Simulated card plays per millisecond of budget (calibrated; the cap is what bounds work on Workers). */
 const MOVES_PER_MS = 30;
 const DEFAULT_MOVES = 3000;
+/** Below this budget (ms) the hard bot keeps the cheap single-pass search (a paired race needs a few deals). */
+const HARD_RACE_MIN_MS = 10;
 const NS = SUITS.length + 1; // suit indices 0..3 + trump
 
 // ---- public knowledge ----------------------------------------------------------------------
@@ -136,6 +138,7 @@ function evalCtxOf(ctx: Ctx, tricks: readonly TrickRecord[]): EvalCtx {
 export interface Beliefs {
   unseen: Card[];
   P: number[][]; // [k][seat] probability that unseen[k] sits in that seat's hand
+  badFrac?: Map<number, number>;
 }
 
 export function beliefs(ctx: Ctx, me: number, hand: readonly Card[]): Beliefs {
@@ -229,15 +232,107 @@ function liability(ctx: Ctx, me: number, c: Card): number {
   return liabilityOf(ctx.tasks, me, c, (id) => taskById(id).spec);
 }
 
+/** Cards a task's owner needs to survive (play inside a trick he wins), by owner. */
+function protectedRefs(spec: TaskSpec): { suit: string; value: number }[] {
+  switch (spec.kind) {
+    case "winCard": case "winCardLast": return [spec.card];
+    case "winCards": return spec.cards;
+    case "winCardWith": return [spec.target, spec.using];
+    case "winCardWithTrump": return [spec.target];
+    case "onlyTrumps": return spec.values.map((v) => ({ suit: "trump", value: v }));
+    default: return [];
+  }
+}
+
+/** Probability that seat j holds `x` and has no other unseen card of its suit (so it must play x when the suit is led). */
+function forcedProb(B: Beliefs, k: number, j: number): number {
+  let p = B.P[k][j];
+  if (p <= 0) return 0;
+  const suit = B.unseen[k].suit;
+  for (let y = 0; y < B.unseen.length; y++) if (y !== k && B.unseen[y].suit === suit) p *= 1 - B.P[y][j];
+  return p;
+}
+
+/**
+ * Cheap task-safety term for a move (negative = harmful). Uses only public knowledge and my hand:
+ *  - leading a card that forces a teammate's needed card (target / own "using" card / wanted summit) out under it;
+ *  - leading a summit that the captain's still unplayed summit 4 overtakes (hands the lead away);
+ *  - leaving a trick that an "avoid" task owner may be forced to win while others dump bad cards on it.
+ */
+function safety(ctx: Ctx, B: Beliefs, me: number, c: Card, plays: Play[], winP: number[]): number {
+  let pen = 0;
+  const lead = ctx.cur.length === 0;
+  if (lead) {
+    for (let ti = 0; ti < ctx.tasks.length; ti++) {
+      const t = ctx.tasks[ti];
+      if (t.status !== "pending" || t.owner === null || t.owner === me) continue;
+      const w = 4 + 0.5 * ctx.diffs[ti];
+      for (const r of protectedRefs(taskById(t.id).spec)) {
+        if (r.suit !== c.suit || r.value >= c.value) continue;
+        const k = B.unseen.findIndex((x) => x.suit === r.suit && x.value === r.value);
+        if (k < 0) continue; // played, or in my hand
+        let pf = 0;
+        for (let j = 0; j < ctx.n; j++) if (j !== me) pf += forcedProb(B, k, j) * (j === t.owner ? 1 : 0.4);
+        pen += w * Math.min(1, pf);
+      }
+    }
+    // a summit lead while the captain's summit 4 is out only hands over the lead
+    if (c.suit === "trump" && c.value < 4 && me !== ctx.captain && !ctx.played[TRUMP4_ID]) {
+      let needed = false;
+      for (const t of ctx.tasks) if (t.status === "pending" && t.owner === me) for (const r of protectedRefs(taskById(t.id).spec)) if (r.suit === "trump" && r.value === c.value) needed = true;
+      if (!needed) pen += 0.7;
+    }
+  }
+  // owners of "avoid" tasks who may have to win this trick while the rest of the table adds bad cards
+  const led = plays[0].card.suit;
+  const later: number[] = [];
+  for (let k = plays.length; k < ctx.n; k++) later.push((ctx.leader + k) % ctx.n);
+  if (later.length > 0) {
+    for (let ti = 0; ti < ctx.tasks.length; ti++) {
+      const t = ctx.tasks[ti];
+      if (t.status !== "pending" || t.owner === null || t.owner === me) continue;
+      const o = t.owner;
+      const frac = badFraction(ctx, B, ti, led);
+      if (frac === 0) continue;
+      const adders = later.filter((j) => j !== o).length;
+      const pAdd = 1 - Math.pow(1 - 0.6 * frac, adders);
+      pen += 12 * winP[o] * pAdd;
+    }
+  }
+  return -pen;
+}
+
+const SUIT_KEY: Record<string, number> = { pink: 0, blue: 1, green: 2, yellow: 3, trump: 4 };
+
+/** Share of the unseen cards of `led` that would spoil task `ti` for its owner (cached per belief set). */
+function badFraction(ctx: Ctx, B: Beliefs, ti: number, led: string): number {
+  const cache = (B.badFrac ??= new Map<number, number>());
+  const key = ti * 8 + SUIT_KEY[led];
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
+  const t = ctx.tasks[ti];
+  let tot = 0, bad = 0;
+  for (const x of B.unseen) {
+    if (x.suit !== led) continue;
+    tot++;
+    if (liabilityOf([t], t.owner as number, x, (id) => taskById(id).spec) > 0) bad++;
+  }
+  const r = tot === 0 ? 0 : bad / tot;
+  cache.set(key, r);
+  return r;
+}
+
 function scoreCard(ctx: Ctx, B: Beliefs, me: number, c: Card): number {
   const plays = ctx.cur.concat({ seat: me, card: c });
   let s = 0;
   let pWin = 0;
+  const winP = new Array<number>(ctx.n).fill(0);
   for (const o of outcomes(ctx, B, me, plays)) {
-    s += o.p * scoreOutcome(ctx, plays, o.winner);
+    if (o.p >= 0.04) s += o.p * scoreOutcome(ctx, plays, o.winner);
+    winP[o.winner] += o.p;
     if (o.winner === me) pWin += o.p;
   }
-  return s + 1.2 * liability(ctx, me, c) * (1 - pWin) - cardCost(c);
+  return s + 1.2 * liability(ctx, me, c) * (1 - pWin) - cardCost(c) + safety(ctx, B, me, c, plays, winP);
 }
 
 export function rankCards(ctx: Ctx, me: number, hand: readonly Card[]): { card: Card; score: number }[] {
@@ -370,10 +465,35 @@ export function pendingTargets(ctx: Ctx): { ref: { suit: string; value: number }
   return out;
 }
 
+/**
+ * Communication value from my own "avoid" tasks (win no 1s/2s/3s, never win with an 8/9, ...): a lone high card of
+ * a suit that teammates may fill with bad cards warns leaders; revealing a bad card as my highest invites harm.
+ * Also warns before the trick a teammate must win.
+ */
+export function commProtect(ctx: Ctx, me: number, c: Card, f: Fact): number {
+  let s = 0;
+  const mineAvoid = ctx.tasks.filter((t) => t.status === "pending" && t.owner === me);
+  if (mineAvoid.length > 0) {
+    const spec = (id: string) => taskById(id).spec;
+    const own = liabilityOf(mineAvoid, me, c, spec) > 0;
+    let risk = false;
+    for (let v = 1; v <= 9 && !risk; v++) risk = liabilityOf(mineAvoid, me, { suit: c.suit, value: v, id: -1 } as Card, spec) > 0;
+    if (f === "only" && risk && !own && c.value >= 6) s += 2.2;
+    if (f === "highest" && own) s -= 1.2;
+  }
+  for (const t of ctx.tasks) {
+    if (t.status !== "pending" || t.owner === null || t.owner === me) continue;
+    const sp = taskById(t.id).spec;
+    if (sp.kind === "trickNumber" && ctx.tricks.length === sp.k - 1 && f === "only") s += 1.2;
+  }
+  return s;
+}
+
 /** How useful it is to tell the table `fact` about card `c` right now (higher = more useful). */
 export function commScore(ctx: Ctx, me: number, c: Card, f: Fact): number {
   let s = 0;
   for (const t of pendingTargets(ctx)) if (t.ref.suit === c.suit && t.ref.value === c.value) s += t.owner === me ? 0.8 : 3;
+  s += commProtect(ctx, me, c, f);
   // general information: a lone card also tells everyone the suit is void; a top or bottom card bounds the suit
   if (f === "only") s += 0.5 + 0.12 * c.value;
   else if (f === "highest") s += 0.15 * c.value;
@@ -556,6 +676,10 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
   if (view.phase === "draft") {
     if (view.turn !== me) throw new Error("not your turn");
     if (level === "inhuman") return inhumanDraft(view, me, hand, rng, opts);
+    // hard: the simulated draft too, sized so that it takes about the hard budget (the draft scales its budget by 1.5)
+    if (level === "hard" && (opts.budgetMs === undefined || opts.budgetMs >= HARD_RACE_MIN_MS)) {
+      return inhumanDraft(view, me, hand, rng, { ...opts, budgetMs: (opts.budgetMs ?? CLIENT_BOT_BUDGET_MS.hard) / 1.5 });
+    }
     return chooseTask(view, me, hand, rng, level);
   }
   if (view.phase === "signal" && view.signal) {
@@ -565,7 +689,7 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
   if (view.phase === "predict") {
     const i = view.tasks.findIndex((t) => t.owner === me && taskById(t.id).spec.kind === "predict" && !t.predicted);
     if (i < 0) throw new Error("nothing to predict");
-    let n = predictTricks(hand, view.numPlayers);
+    let n = predictTricks(hand, view.numPlayers, view.tasks.filter((t, k) => t.owner === me && k !== i).map((t) => taskById(t.id).spec));
     if (level === "easy") n = Math.max(0, Math.min(view.totalTricks, n + Math.floor(rng() * 3) - 1));
     return { type: "predict", taskIndex: i, n };
   }
@@ -575,6 +699,10 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
   if (view.turn !== me) throw new Error("not your turn");
   const ctx = buildCtx(view);
   if (level === "inhuman") return inhumanPlay(ctx, me, hand, rng, opts);
+  // hard: the same paired determinized search as the inhuman level, on the (much smaller) hard budget
+  if (level === "hard" && (opts.budgetMs === undefined || opts.budgetMs >= HARD_RACE_MIN_MS)) {
+    return inhumanPlay(ctx, me, hand, rng, { ...opts, budgetMs: opts.budgetMs ?? CLIENT_BOT_BUDGET_MS.hard });
+  }
   const comm = chooseCommunication(ctx, me, hand, level, commJitter(view, me));
   if (comm) return comm;
   const ranked = rankCards(ctx, me, hand);
