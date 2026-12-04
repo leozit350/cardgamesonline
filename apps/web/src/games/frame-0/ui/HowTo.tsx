@@ -27,7 +27,7 @@ export function HowTo({ onClose }: { onClose?: () => void }) {
         <Row cards={[4, 5, 6, 7, 27, 33, 38, 42, 45, 49]} lit={10} />
         <p>Here 4, 5, 6, 7 is a run of four: calling would score {FRAME_0_SCORE} + 100 = {FRAME_0_SCORE + 100}.</p>
         <Row cards={[4, 9, 15, 21, 19, 33, 38, 12, 45, 49]} lit={4} />
-        <p>Here the first four are in order (4 &lt; 9 &lt; 15 &lt; 21), so this frame scores {4 * PREFIX_POINTS}. The first player to reach {TARGET_SCORE} points ends the game after that round; the highest total wins. If the deck runs out, the discard pile is reshuffled into a new deck.</p>
+        <p>Here the first four are in order (4 &lt; 9 &lt; 15 &lt; 21), so this frame scores {4 * PREFIX_POINTS}. The first player to reach {TARGET_SCORE} points ends the game after that round; the highest total wins. If the deck runs out, the discard pile is turned over (not shuffled) to form a new deck.</p>
         <p class="f0-fine">Frame-0 is an unofficial fan recreation of the rules of the card game Rack-O. Not affiliated with or endorsed by its publisher. All art is original.</p>
         {onClose && <button class="btn" onClick={onClose}>Got it</button>}
       </div>

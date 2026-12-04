@@ -11,6 +11,7 @@ export function viewFor(state: GameState, seat: number | null): PlayerView {
     return {
       seat: i,
       frame: showFrame ? p.frame.slice() : null,
+      known: p.shown ? p.shown.slice() : Array<number | null>(p.frame.length).fill(null),
       roundScores: p.roundScores.slice(),
       total: p.roundScores.reduce((a, b) => a + b, 0),
     };
@@ -31,6 +32,7 @@ export function viewFor(state: GameState, seat: number | null): PlayerView {
     discardCount: state.discard.length,
     recentDiscards: state.discard.slice(-RECENT_DISCARDS),
     discardPile: state.discard.slice(),
+    ...(state.deckFlipped ? { flippedDeck: state.deck.slice().reverse() } : {}),
     seats,
     roundWinner: state.roundWinner,
     turnsThisRound: state.turnsThisRound,

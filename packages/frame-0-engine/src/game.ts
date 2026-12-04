@@ -128,11 +128,11 @@ export function apply(state: GameState, seat: number, action: Action): ApplyResu
       } else if (action.from === "deck") {
         if (s.deck.length === 0) {
           if (s.discard.length <= 1) throw new RuleError("deck_empty", "no cards left to draw from the deck");
-          const rng = makeRng(s.rngState);
+          // The discard pile is turned over (not shuffled): the oldest discard is drawn first (deck pops from the end).
           const top = s.discard.pop() as Card;
-          s.deck = shuffle(s.discard, rng.next);
+          s.deck = s.discard.reverse();
           s.discard = [top];
-          s.rngState = rng.state;
+          s.deckFlipped = true;
           events.push({ type: "reshuffle", deckSize: s.deck.length });
         }
         s.drawn = { card: s.deck.pop() as Card, from: "deck" };
@@ -148,6 +148,8 @@ export function apply(state: GameState, seat: number, action: Action): ApplyResu
       const fromDiscard = s.drawn.from === "discard";
       const replaced = p.frame[slot];
       p.frame[slot] = s.drawn.card;
+      if (!p.shown) p.shown = Array<Card | null>(RACK_SIZE).fill(null);
+      p.shown[slot] = fromDiscard ? s.drawn.card : null;
       s.discard.push(replaced);
       events.push({ type: "place", seat, slot, fromDiscard, card: fromDiscard ? s.drawn.card : null, replaced });
       finishTurn(s, seat, events);

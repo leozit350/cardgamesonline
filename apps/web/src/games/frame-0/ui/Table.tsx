@@ -86,7 +86,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
       case "draw": return e.from === "deck" ? `${who(e.seat)} drew from the deck` : `${who(e.seat)} took the ${e.card} from the discard pile`;
       case "place": return `${who(e.seat)} put ${e.card != null ? `the ${e.card}` : "a card"} in slot ${e.slot + 1} and discarded the ${e.replaced}`;
       case "discardDrawn": return `${who(e.seat)} discarded the ${e.card} ${e.seat === v.viewer ? "you" : "they"} drew`;
-      case "reshuffle": return "The discard pile was reshuffled into the deck";
+      case "reshuffle": return "The discard pile was turned over to form a new deck";
       case "pass": return `${who(e.seat)} kept playing`;
       case "frame0": return `${who(e.seat)} called Frame-0!`;
       case "roundStart": return `Round ${e.round + 1} begins`;

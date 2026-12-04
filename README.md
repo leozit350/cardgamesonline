@@ -37,7 +37,7 @@ bottom. Opponents' racks stay hidden (you see which slot they replace, but have 
 **Frame-0!** for 75 points, or keep playing if you prefer (calling is optional); everyone else
 scores 5 per card in their rising run from slot 1. The caller also earns a **run bonus** for their
 longest run of consecutive numbers in adjacent slots (3 in a row = 50, 4 = 100, 5 = 200, 6 or more = 400),
-which is a reason to keep playing before you call.
+which is a reason to keep playing before you call. If the deck runs out, the discard pile is turned over (not shuffled) to form a new deck.
 First to 500 wins. Online rooms, quick play with bots, and a solo mode; every draw and swap is
 animated from the exact piles and slots involved, and you drag cards straight from a pile into
 your rack (or a deck card onto the discard pile); a drawn card rests lifted on its pile.

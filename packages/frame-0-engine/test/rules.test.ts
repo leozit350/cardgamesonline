@@ -337,12 +337,27 @@ describe("views", () => {
     for (const viewer of [1, 2, null]) {
       const v = viewFor(placed, viewer);
       expect(v.seats[0].frame).toBeNull();
-      expect(JSON.stringify(v.seats[0])).not.toContain(`${placed.players[0].frame[4]},`);
+      // only the card that was publicly taken from the discard pile is known, at its slot; every other slot stays hidden
+      const known = v.seats[0].known!;
+      expect(known[4]).toBe(placed.players[0].frame[4]);
+      expect(known.filter((c) => c !== null)).toHaveLength(1);
     }
   });
   it("reveals all frames after the round", () => {
     const s = { ...fresh(2), phase: "roundEnd" as const };
     const v = viewFor(s, 0);
     expect(v.seats[1].frame).toEqual(s.players[1].frame);
+  });
+});
+
+describe("empty deck is turned over, not shuffled", () => {
+  it("flips the discard pile oldest-first and exposes the order only afterwards", () => {
+    let s = newGame({ numPlayers: 2, seed: 3 }).state;
+    expect(viewFor(s, 0).flippedDeck).toBeUndefined();
+    s = { ...s, deck: [], discard: [11, 12, 13, 14, 15] };
+    const r = apply(s, s.turn, { type: "draw", from: "deck" });
+    expect(r.state.drawn?.card).toBe(11);
+    expect(r.state.discard).toEqual([15]);
+    expect(viewFor(r.state, r.state.turn).flippedDeck).toEqual([12, 13, 14]);
   });
 });
