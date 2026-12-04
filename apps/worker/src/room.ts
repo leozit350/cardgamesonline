@@ -7,8 +7,8 @@ import { sanitizeText, validPlayerId } from "./util";
 
 const DEFAULT_TAKEOVER_MS = 45_000;
 const DEFAULT_ADVANCE_MS = 8_000;
-const DEFAULT_AFK_MS = 60_000;
-const DEFAULT_AFK_FLIP_MS = 30_000;
+const DEFAULT_AFK_MS = 90_000;
+const DEFAULT_AFK_FLIP_MS = 45_000;
 const BOT_FALLBACK_SLACK_MS = 4000; // extra wait for a delegated bot move before the server plays a cheap one itself
 const DEFAULT_AUTOSTART_MS = 20_000;
 const IDLE_MS = 10 * 60_000;
@@ -673,7 +673,9 @@ export class Room extends DurableObject<Env> {
   /** One AFK timer per connected human seat that is on the clock; dropped as soon as they act. */
   private syncAfkTimers(now: number) {
     const m = this.meta!;
-    const want = new Set(this.seatsOnClock().filter((i) => {
+    // No AFK countdown for the only human at the table: there is nobody waiting on them.
+    const present = m.seats.filter((x) => x.kind === "human" && !x.away && !!x.playerId && this.hasOpenSocket(x.playerId)).length;
+    const want = new Set(present < 2 ? [] : this.seatsOnClock().filter((i) => {
       const x = m.seats[i];
       return x && x.kind === "human" && !x.away && !!x.playerId && this.hasOpenSocket(x.playerId);
     }));

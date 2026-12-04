@@ -511,7 +511,7 @@ special 2-player setup, so none is implemented; the setup lives in `playerCounts
   rooms and rejects `config { botLevel }`. `POST /api/quickplay { fresh: true }` ignores any `botLevel`.
   Solo mode has its own picker, changeable mid-game.
 - **Disconnected**: socket closed. **AFK**: connected, but on the clock (play turn or undecided flip) for
-  `AFK_MS` (60 s) / `AFK_FLIP_MS` (30 s). The seat on the clock gets `afkInMs`, and its player sees a
+  `AFK_MS` (90 s) / `AFK_FLIP_MS` (45 s), only while at least two humans are present (a lone human among bots never gets an AFK countdown). The seat on the clock gets `afkInMs`, and its player sees a
   countdown for the last 20 s ("A bot will take over in N s" / private: "Others can continue without you in N s") with a "Keep playing" button that sends `stillHere` (any move also resets it); the server rebroadcasts room info whenever a timer starts, stops or resets. Timers (`afk`, `takeover`) live in the Room's persisted timer list and the
   single alarm, so they survive hibernation.
 - **Public rooms**: after `TAKEOVER_MS` (disconnect) or AFK, a bot takes the seat automatically. The
