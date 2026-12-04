@@ -8,7 +8,7 @@ import { sanitizeText, validPlayerId } from "./util";
 const DEFAULT_TAKEOVER_MS = 45_000;
 const DEFAULT_ADVANCE_MS = 8_000;
 const DEFAULT_AFK_MS = 90_000;
-const DEFAULT_AFK_FLIP_MS = 45_000;
+const DEFAULT_AFK_FLIP_MS = 90_000;
 const BOT_FALLBACK_SLACK_MS = 4000; // extra wait for a delegated bot move before the server plays a cheap one itself
 const DEFAULT_AUTOSTART_MS = 20_000;
 const IDLE_MS = 10 * 60_000;
