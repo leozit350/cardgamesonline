@@ -618,7 +618,9 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
       if (canComm) secondary = { label: "Communicate", onClick: () => { setCommOn(true); setSel(null); } };
       if (canPredict) primary = { label: "Lock in", sub: predSel !== null ? String(predSel) : undefined, onClick: () => predSel !== null && send({ type: "predict", taskIndex: myPredIdx, n: predSel }), disabled: predSel === null };
     } else if (v.phase === "play") {
-      if (canComm) secondary = { label: "Communicate", onClick: () => { setCommOn(true); setSel(null); } };
+      // after answering the reveal window nobody is asked again until the next trick: no Communicate button flashing in
+      // while the others decide (the leader can still communicate before leading)
+      if (canComm && (myReveal || (!revealing && v.turn === me))) secondary = { label: "Communicate", onClick: () => { setCommOn(true); setSel(null); } };
       if (myReveal) primary = { label: "No reveal", onClick: () => send({ type: "passReveal" }), disabled: false };
       if (canPlay) primary = { label: "Play", sub: selCard ? cardName(selCard) : undefined, onClick: () => selCard && send({ type: "play", cardId: selCard.id }), disabled: !selCard };
     }
