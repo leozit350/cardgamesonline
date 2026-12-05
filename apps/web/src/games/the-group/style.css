@@ -352,3 +352,15 @@
 .grp-legend { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 6px; font-size: .82rem; }
 .grp-legend li { display: grid; grid-template-columns: minmax(96px, auto) 1fr; gap: 10px; align-items: center; }
 .grp-legend .grp-sym { font-size: 13px; flex-wrap: nowrap; }
+
+/* reveal window: "Communicate" and "No reveal" side by side, same height, centred in the bar (close to the hand) */
+.grp-act { position: relative; }
+.grp-act.reveal .grp-facts { display: none; }
+.grp-act.reveal .grp-btns { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.grp-act.reveal .grp-go { height: 38px; width: 130px; }
+.grp-act.reveal .grp-sec { width: 130px; }
+.grp-act.reveal .grp-prompt { max-width: calc(50% - 150px); }
+@media (max-width: 699px) {
+  .grp-act.reveal .grp-btns { position: static; transform: none; justify-content: center; }
+  .grp-act.reveal .grp-prompt { max-width: none; }
+}

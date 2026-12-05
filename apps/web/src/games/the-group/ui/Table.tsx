@@ -388,7 +388,8 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     if (v.phase === "play") {
       if (v.turn !== me) { say(`Wait for ${nameOf(v.turn, false)} to play.`); return; }
       if (!legal.has(c.id)) { say(whyCard(c)); return; }
-      if (selRef.current === c.id) { send({ type: "play", cardId: c.id }); return; }
+      // during the reveal window a second tap only keeps the card selected: it is played once the window closes
+      if (selRef.current === c.id && !revealing) { send({ type: "play", cardId: c.id }); return; }
       setSel(c.id);
     }
   };
@@ -596,7 +597,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     else p1 = v.trick.length === 0 ? "You lead the trick: play any card." : `Follow ${v.trick[0].card.suit === "trump" ? "summit" : v.trick[0].card.suit} if you can.`;
   }
   const factChoices = commOn && selCard ? facts.get(selCard.id) ?? [] : [];
-  if (me !== null && !animating && !sent && !note) {
+  if (me !== null && !animating && !sent) { // a warning note never hides the buttons
     if (v.phase === "draft" && v.turn === me) {
       primary = { label: "Take task", onClick: () => selTask !== null && send({ type: "takeTask", taskIndex: selTask }), disabled: selTask === null };
       if (v.canPass) secondary = { label: "Pass", onClick: () => send({ type: "passTask" }) };
@@ -708,7 +709,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
           })}
         </div>
 
-        <div class="grp-act" data-testid="actions">
+        <div class={`grp-act ${v.phase === "play" && myReveal && !commOn && primary && !canPlay ? "reveal" : ""}`} data-testid="actions">
           <div class="grp-prompt" role="status" aria-live="polite">
             <p class={`grp-p1 ${p1cls}`} data-testid="prompt">{p1}</p>
             {myReveal && !autoPass && !commOn && !animating && !sent
