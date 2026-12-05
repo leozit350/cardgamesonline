@@ -14,7 +14,7 @@ import { Presence, Spectating } from "./Presence";
 import { MissionEnd } from "./Results";
 import { MissionPicker } from "./MissionPicker";
 
-const LEVEL_LABEL: Record<BotLevelName, string> = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman" };
+const LEVEL_LABEL: Record<BotLevelName, string> = { easy: "Weak", normal: "Medium", hard: "Strong", inhuman: "Inhuman" };
 
 /** What is being dragged. */
 type Src = { k: "card"; id: number } | { k: "task"; i: number };

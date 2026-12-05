@@ -4,7 +4,7 @@ import { Seg } from "./Seg";
 /** Per-bot difficulty helpers shared by the multi-seat games. */
 export type SeatLevel = "easy" | "normal" | "hard" | "inhuman";
 export const SEAT_LEVELS: SeatLevel[] = ["easy", "normal", "hard", "inhuman"];
-export const SEAT_LEVEL_LABEL: Record<SeatLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman" };
+export const SEAT_LEVEL_LABEL: Record<SeatLevel, string> = { easy: "Weak", normal: "Medium", hard: "Strong", inhuman: "Inhuman" };
 const OPTIONS = SEAT_LEVELS.map((v) => ({ v, t: SEAT_LEVEL_LABEL[v] }));
 const isLevel = (x: unknown): x is SeatLevel => x === "easy" || x === "normal" || x === "hard" || x === "inhuman";
 
@@ -39,7 +39,7 @@ const stop = (e: Event) => e.stopPropagation(); // nameplates may be click / dro
 
 /** Compact select for one bot. */
 export function LevelSelect({ value, onChange, label, disabled, compact }: { value: SeatLevel; onChange: (l: SeatLevel) => void; label: string; disabled?: boolean; compact?: boolean }) {
-  // Phones: a single letter (E/N/H/I) keeps nameplates readable; the full name stays in aria-label and title.
+  // Phones: a single letter (W/M/S/I) keeps nameplates readable; the full name stays in aria-label and title.
   const short = !!compact && typeof matchMedia === "function" && matchMedia("(max-width: 699px)").matches;
   return (
     <select title={SEAT_LEVEL_LABEL[value]} class={`lvl-select${compact ? " lvl-compact" : ""}`} aria-label={label} value={value} disabled={disabled} onClick={stop} onPointerDown={stop} onKeyDown={stop} onChange={(e) => onChange((e.target as HTMLSelectElement).value as SeatLevel)}>

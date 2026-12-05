@@ -10,7 +10,7 @@ import { GAME_ID, roomHash, soloHash } from "../routes";
 import { Logo } from "./Art";
 import { HowTo } from "./HowTo";
 
-const LEVELS: { v: BotLevelName; t: string }[] = [{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }, { v: "inhuman", t: "Inhuman" }];
+const LEVELS: { v: BotLevelName; t: string }[] = [{ v: "easy", t: "Weak" }, { v: "normal", t: "Medium" }, { v: "hard", t: "Strong" }, { v: "inhuman", t: "Inhuman" }];
 const COUNTS = SUPPORTED_PLAYER_COUNTS.map((n) => ({ v: n, t: String(n) }));
 const MODES: { v: Mode; t: string }[] = [{ v: "campaign", t: "Campaign" }, { v: "free", t: "Free play" }];
 

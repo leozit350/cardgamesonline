@@ -457,7 +457,7 @@ function Chips({ sv, labelSS, limited }: { sv: SeatView; labelSS?: boolean; limi
   );
 }
 
-const LEVEL_LABEL = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman" } as const;
+const LEVEL_LABEL = { easy: "Weak", normal: "Medium", hard: "Strong", inhuman: "Inhuman" } as const;
 function Opponent({ v, seat, info, showKnown, nameOf, onLevel }: { v: PlayerView; seat: number; info?: { kind: string; connected: boolean; botLevel?: BotLevel; status?: string }; showKnown: boolean; nameOf: (s: number, y?: boolean) => string; onLevel?: (seat: number, l: BotLevel) => void }) {
   const sv = v.seats[seat];
   const fanRef = useRef<HTMLDivElement>(null);

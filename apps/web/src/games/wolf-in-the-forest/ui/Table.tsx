@@ -13,7 +13,7 @@ import { useRules } from "./dock";
 import { Presence, Spectating } from "./Presence";
 import { GameOver, RoundResults } from "./Results";
 
-const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman" };
+const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Weak", normal: "Medium", hard: "Strong", inhuman: "Inhuman" };
 
 interface DragSt { card: CardData; face: Face; w: number; h: number; over: string | null; ok: boolean; why: string; settled: boolean }
 

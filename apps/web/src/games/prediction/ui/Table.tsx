@@ -14,7 +14,7 @@ import { Card, CardBack, CardFace, Logo, SuitIcon, cardName, suitName } from "./
 import { Presence, Spectating } from "./Presence";
 import { GameOver, RoundResults } from "./Results";
 
-const LEVEL_LABEL: Record<BotLevel | "mixed", string> = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman", mixed: "Mixed" };
+const LEVEL_LABEL: Record<BotLevel | "mixed", string> = { easy: "Weak", normal: "Medium", hard: "Strong", inhuman: "Inhuman", mixed: "Mixed" };
 const LEVELS = ["easy", "normal", "hard", "inhuman"] as const;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const raf2 = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));

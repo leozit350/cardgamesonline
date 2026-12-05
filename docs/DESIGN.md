@@ -510,7 +510,7 @@ special 2-player setup, so none is implemented; the setup lives in `playerCounts
 
 ## Bot level, AFK and away handling
 
-- **Levels**: easy, normal, hard, inhuman. Inhuman is an honest (PlayerView-only) search bot with a large
+- **Levels**: easy, normal, hard, inhuman (shown as Weak, Medium, Strong, Inhuman; the internal ids stay). Inhuman is an honest (PlayerView-only) search bot with a large
   time budget (about 0.4–1.5 s per decision); it is offered in solo and private rooms, never in public rooms.
 - **Where bots run**: easy/normal run on the server. Hard and inhuman never run on the server (Workers CPU
   limits): the room sends `botTurn { seat, level, view, delayMs }` to one connected, seated human whose

@@ -8,7 +8,7 @@ import { roomHash, soloHash } from "../routes";
 import { Logo } from "./Art";
 import { HowTo } from "./HowTo";
 
-const LEVELS: { v: BotLevel; t: string }[] = [{ v: "easy", t: "Easy" }, { v: "normal", t: "Normal" }, { v: "hard", t: "Hard" }, { v: "inhuman", t: "Inhuman" }];
+const LEVELS: { v: BotLevel; t: string }[] = [{ v: "easy", t: "Weak" }, { v: "normal", t: "Medium" }, { v: "hard", t: "Strong" }, { v: "inhuman", t: "Inhuman" }];
 
 export function Home() {
   const [name, setNameState] = useState(getName());

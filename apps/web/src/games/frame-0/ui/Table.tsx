@@ -16,7 +16,7 @@ import { Presence, Spectating } from "./Presence";
 import { GameOver, RoundResults } from "./Results";
 
 type RoundEnd = Extract<GameEvent, { type: "roundEnd" }>;
-const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman" };
+const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Weak", normal: "Medium", hard: "Strong", inhuman: "Inhuman" };
 import { RUN_BONUS } from "@cgo/frame-0-engine";
 const runBonusFor = (len: number): number => RUN_BONUS.find(([m]) => len >= m)?.[1] ?? 0;
 const SLOT_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];

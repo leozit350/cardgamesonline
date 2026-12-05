@@ -12,7 +12,7 @@ import { Presence, Spectating } from "./Presence";
 import { GameOver, RoundResults } from "./Results";
 
 type RoundEnd = Extract<GameEvent, { type: "roundEnd" }>;
-const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard", inhuman: "Inhuman" };
+const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Weak", normal: "Medium", hard: "Strong", inhuman: "Inhuman" };
 
 /** What is being dragged. */
 type Src = { k: "market"; i: number } | { k: "hand"; idx: number[]; lead: number } | { k: "herd" };
