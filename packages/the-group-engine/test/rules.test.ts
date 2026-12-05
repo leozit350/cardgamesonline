@@ -137,10 +137,11 @@ describe("communication", () => {
     expect(has("p9", "lowest")).toBe(false);
     expect(has("p3", "highest")).toBe(false);
     expect(has("b5", "only")).toBe(true);
-    expect(has("b5", "highest") && has("b5", "lowest")).toBe(true);
+    expect(has("b5", "highest") || has("b5", "lowest")).toBe(false); // a lone card is only ever "only"
     expect(has("p9", "only")).toBe(false);
     expect(acts.some((a) => C("t2").id === a.cardId)).toBe(false);
     throwsCode(() => apply(s, 0, { type: "communicate", cardId: C("p9").id, fact: "lowest" }), "false_fact");
+    throwsCode(() => apply(s, 0, { type: "communicate", cardId: C("b5").id, fact: "highest" }), "false_fact");
     throwsCode(() => apply(s, 0, { type: "communicate", cardId: C("t2").id, fact: "only" }), "trump_comm");
   });
   it("any seat may communicate while the trick is empty, once per mission; card stays in hand", () => {

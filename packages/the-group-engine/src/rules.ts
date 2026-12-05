@@ -67,14 +67,17 @@ export function legalPlays(hand: readonly Card[], plays: readonly Play[]): Card[
   return follow.length > 0 ? follow : hand.slice();
 }
 
-/** Facts that are true of `card` given the rest of `hand` (non-trump cards only). */
+/**
+ * Facts that may be announced about `card` given the rest of `hand` (non-trump cards only). A lone card of its suit
+ * can only be announced as "only": calling it "highest" or "lowest" would imply other cards of that suit.
+ */
 export function trueFacts(hand: readonly Card[], card: Card): Fact[] {
   if (card.suit === "trump") return [];
   const same = hand.filter((c) => c.suit === card.suit);
+  if (same.length === 1) return ["only"];
   const out: Fact[] = [];
   if (same.every((c) => c.value <= card.value)) out.push("highest");
   if (same.every((c) => c.value >= card.value)) out.push("lowest");
-  if (same.length === 1) out.push("only");
   return out;
 }
 
