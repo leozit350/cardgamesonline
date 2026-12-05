@@ -17,7 +17,7 @@ import { beats, cardById, legalPlays, suitIndex, trickWinner, trueFacts } from "
 import { conflictFlags, difficultyOf, isCaptainBarred, resolveTasks, targetCards, taskById, type EvalCtx } from "./tasks";
 import { desireIfWins, handFit, liability as liabilityOf, predictTricks } from "./taskAi";
 import type { PlayerCount } from "./playerCounts";
-import { inhumanDraft, inhumanPlay } from "./inhuman";
+import { endgameVote, inhumanDraft, inhumanPlay } from "./inhuman";
 import { viewFor } from "./view";
 
 declare const performance: { now(): number } | undefined;
@@ -40,6 +40,12 @@ const MOVES_PER_MS = 30;
 const DEFAULT_MOVES = 3000;
 /** Below this budget (ms) the hard bot keeps the cheap single-pass search (a paired race needs a few deals). */
 const HARD_RACE_MIN_MS = 10;
+/** Normal bot endgame look-ahead (server side: keep it to a couple of milliseconds). */
+export const NORMAL_ENDGAME = { tricks: 3, deals: 6, nodes: 150 };
+/** Score cost of playing a card in the trick right after announcing it (small: a clearly better play still wins). */
+const FRESH_PLAY_PENALTY = 0.9;
+/** The strong bot adds the exact solver to its search once this few tricks are left. */
+const HARD_EXACT_TRICKS = 4;
 const NS = SUITS.length + 1; // suit indices 0..3 + trump
 
 // ---- public knowledge ----------------------------------------------------------------------
@@ -59,6 +65,8 @@ export interface Ctx {
   lo: number[][]; // [seat][suitIndex] lowest value the seat can still hold
   hi: number[][]; // highest value (0 = void)
   commUsed: boolean[];
+  /** [seat] card announced in the reveal window before the current trick (-1: none); playing it now tells nobody anything */
+  freshComm: number[];
   noComm: boolean;
 }
 
@@ -95,6 +103,7 @@ export function buildCtx(v: PlayerView): Ctx {
     lo: Array.from({ length: n }, () => Array.from({ length: NS }, () => 1)),
     hi: Array.from({ length: n }, () => Array.from({ length: NS }, (_, si) => suitMax(si))),
     commUsed: v.seats.map((s) => s.commUsed),
+    freshComm: v.seats.map(() => -1),
     noComm: v.modifiers.some((m) => m.type === "noComm"),
   };
   for (const t of v.tricks) {
@@ -105,6 +114,7 @@ export function buildCtx(v: PlayerView): Ctx {
   noteVoid(ctx, v.trick);
   for (const c of v.comms) {
     const si = suitIndex(c.card.suit);
+    if (!c.played && c.at !== undefined && c.at === v.tricks.length) ctx.freshComm[c.seat] = c.card.id;
     if (!c.played) ctx.loc[c.card.id] = c.seat;
     if (c.fact === "highest") ctx.hi[c.seat][si] = Math.min(ctx.hi[c.seat][si], c.card.value - 1);
     else if (c.fact === "lowest") ctx.lo[c.seat][si] = Math.max(ctx.lo[c.seat][si], c.card.value + 1);
@@ -128,6 +138,7 @@ export function cloneCtx(c: Ctx): Ctx {
     lo: c.lo.map((r) => r.slice()),
     hi: c.hi.map((r) => r.slice()),
     commUsed: c.commUsed.slice(),
+    freshComm: c.freshComm.slice(),
   };
 }
 
@@ -179,7 +190,7 @@ interface Outcome {
   p: number;
 }
 
-function outcomes(ctx: Ctx, B: Beliefs, me: number, plays: Play[]): Outcome[] {
+function outcomes(ctx: Ctx, B: Beliefs, me: number, plays: Play[], val?: (winner: number) => number): Outcome[] {
   const best = trickWinner(plays);
   const led = plays[0].card.suit;
   const li = suitIndex(led);
@@ -199,7 +210,19 @@ function outcomes(ctx: Ctx, B: Beliefs, me: number, plays: Play[]): Outcome[] {
       const f = x.suit === led ? 1 : voidP;
       none *= 1 - B.P[k][j] * f;
     }
-    const q = 1 - none;
+    let q = 1 - none;
+    if (val && q > 0) {
+      // Teammates share the goal: a seat that could also decline to take the trick does so when taking it is worse for
+      // the table. Only a seat that is forced (its sole cards of the led suit are higher) is sure to take it.
+      let pBeat = 1, pLow = 1;
+      for (let k = 0; k < B.unseen.length; k++) {
+        const x = B.unseen[k];
+        if (x.suit !== led) continue;
+        if (beats(x, best.card, led)) pBeat *= 1 - B.P[k][j]; else pLow *= 1 - B.P[k][j];
+      }
+      const forced = Math.min(q, (1 - pBeat) * pLow);
+      if (q - forced > 0.01 && val(j) < val(best.seat) - 0.5) q = forced + (q - forced) * 0.12;
+    }
     if (q > 0) out.push({ winner: j, p: stay * q });
     stay *= 1 - q;
   }
@@ -327,12 +350,20 @@ function scoreCard(ctx: Ctx, B: Beliefs, me: number, c: Card): number {
   let s = 0;
   let pWin = 0;
   const winP = new Array<number>(ctx.n).fill(0);
-  for (const o of outcomes(ctx, B, me, plays)) {
-    if (o.p >= 0.04) s += o.p * scoreOutcome(ctx, plays, o.winner);
+  const vals = new Map<number, number>();
+  const val = (w: number): number => {
+    let v = vals.get(w);
+    if (v === undefined) { v = scoreOutcome(ctx, plays, w); vals.set(w, v); }
+    return v;
+  };
+  for (const o of outcomes(ctx, B, me, plays, val)) {
+    if (o.p >= 0.04) s += o.p * val(o.winner);
     winP[o.winner] += o.p;
     if (o.winner === me) pWin += o.p;
   }
-  return s + 1.2 * liability(ctx, me, c) * (1 - pWin) - cardCost(c) + safety(ctx, B, me, c, plays, winP);
+  // a card announced just now should be kept for a later trick: playing it at once tells nobody anything
+  const fresh = ctx.freshComm[me] === c.id ? FRESH_PLAY_PENALTY : 0;
+  return s + 1.2 * liability(ctx, me, c) * (1 - pWin) - cardCost(c) + safety(ctx, B, me, c, plays, winP) - fresh;
 }
 
 export function rankCards(ctx: Ctx, me: number, hand: readonly Card[]): { card: Card; score: number }[] {
@@ -357,6 +388,7 @@ export function simPlay(ctx: Ctx, hands: Card[][], seat: number, card: Card): "g
   const winner = trickWinner(ctx.cur).seat;
   const rec: TrickRecord = { index: ctx.tricks.length, leader: ctx.leader, plays: ctx.cur, winner };
   ctx.tricks.push(rec);
+  ctx.freshComm.fill(-1);
   ctx.cur = [];
   ctx.leader = winner;
   const res = resolveTasks(ctx.tasks, evalCtxOf(ctx, ctx.tricks));
@@ -423,6 +455,7 @@ export function finishRollout(ctx: Ctx, hands: Card[][], st0: "going" | "won" | 
   let st = st0;
   while (st === "going") {
     const seat = (ctx.leader + ctx.cur.length) % ctx.n;
+    if (hands[seat].length === 0) { st = "lost"; break; }
     const ranked = rankCards(ctx, seat, hands[seat]);
     st = simPlay(ctx, hands, seat, ranked[0].card);
     budget.moves--;
@@ -513,14 +546,41 @@ export function chooseCommunication(ctx: Ctx, me: number, hand: readonly Card[],
   if (t > 0.7 * ctx.total) return null;
   // inhuman: every seat shares its most useful fact at the first reveal window (simulation: early information beats waiting)
   const thr = level === "inhuman" ? -Infinity : (level === "easy" ? 2.6 : 2.2) - 0.4 * t + 0.5 * jitter;
+  // the seat about to lead never announces the card it is going to lead: everyone sees it a moment later anyway
+  const lead = ctx.leader === me && hand.length > 1 ? rankCards(ctx, me, hand)[0]?.card : undefined;
+  // a follower cannot know the lead: a card of a suit that is likely to be led next is likely to be played at once
+  const ledShare = ctx.leader === me ? null : suitShares(ctx, hand);
   let best: { card: Card; fact: Fact; s: number } | null = null;
   for (const c of hand) {
+    if (lead && c.id === lead.id) continue;
     for (const f of trueFacts(hand, c)) {
-      const s = commScore(ctx, me, c, f);
+      let s = commScore(ctx, me, c, f);
+      if (ledShare) {
+        const lone = hand.filter((x) => x.suit === c.suit).length === 1;
+        s -= WASTE_WEIGHT * ledShare[suitIndex(c.suit)] * (lone ? 1 : 0.4);
+      }
       if (best === null || s > best.s) best = { card: c, fact: f, s };
     }
   }
   return best && best.s >= thr ? { type: "communicate", cardId: best.card.id, fact: best.fact } : null;
+}
+
+/** Weight of the "revealed card gets played at once" risk in the communication score. */
+const WASTE_WEIGHT = 3.5;
+
+/** Rough chance that each suit is led next trick: its share of the cards I cannot see (summits count little). */
+function suitShares(ctx: Ctx, hand: readonly Card[]): number[] {
+  const mine = new Set(hand.map((c) => c.id));
+  const cnt = new Array<number>(NS).fill(0);
+  let tot = 0;
+  for (let id = 0; id < DECK_SIZE; id++) {
+    if (ctx.played[id] || mine.has(id)) continue;
+    const si = suitIndex(cardById(id).suit);
+    const w = si === NS - 1 ? 0.3 : 1;
+    cnt[si] += w;
+    tot += w;
+  }
+  return cnt.map((x) => (tot > 0 ? x / tot : 0));
 }
 
 /** Small deterministic pseudo-random number in 0..1 from public data (so repeated asks give the same answer). */
@@ -702,11 +762,16 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
   if (level === "inhuman") return inhumanPlay(ctx, me, hand, rng, opts, true);
   // hard: the same paired determinized search as the inhuman level, on the (much smaller) hard budget
   if (level === "hard" && (opts.budgetMs === undefined || opts.budgetMs >= HARD_RACE_MIN_MS)) {
-    return inhumanPlay(ctx, me, hand, rng, { ...opts, budgetMs: opts.budgetMs ?? CLIENT_BOT_BUDGET_MS.hard });
+    return inhumanPlay(ctx, me, hand, rng, { ...opts, budgetMs: opts.budgetMs ?? CLIENT_BOT_BUDGET_MS.hard }, ctx.total - ctx.tricks.length <= HARD_EXACT_TRICKS);
   }
   const comm = chooseCommunication(ctx, me, hand, level, commJitter(view, me));
   if (comm) return comm;
   const ranked = rankCards(ctx, me, hand);
+  if (level === "normal") {
+    // the last tricks: a small exact look-ahead on a few sampled deals (work capped by solver nodes, not by a clock)
+    const ev = endgameVote(ctx, me, hand, rng, NORMAL_ENDGAME.tricks, NORMAL_ENDGAME.deals, NORMAL_ENDGAME.nodes, ranked);
+    if (ev) return { type: "play", cardId: ev.id };
+  }
   if (level === "easy") {
     if (rng() < 0.12) return { type: "play", cardId: ranked[Math.floor(rng() * ranked.length)].card.id };
     for (const r of ranked) r.score += (rng() - 0.5) * 4;

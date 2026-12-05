@@ -513,6 +513,10 @@ special 2-player setup, so none is implemented; the setup lives in `playerCounts
 - **Levels**: easy, normal, hard, inhuman (shown as Weak, Medium, Strong, Inhuman; the internal ids stay). Inhuman is an honest (PlayerView-only) search bot with a large
   time budget (about 0.4–1.5 s per decision): the hard search plus an exact cooperative solver (`solve.ts`) run on every sampled deal
   (a card also wins a deal when some line completes all tasks) and eager communication (every seat reveals at the first window); it is offered in solo and private rooms, never in public rooms.
+- **Endgame and reveals (bots)**: with 3 or fewer tricks left the normal bot samples a few consistent deals and lets the exact solver vote (capped at 150 solver nodes, no clock);
+  hard adds the solver to its search at 4 or fewer tricks. A teammate that could decline to take a trick (voluntary ruff/overtake) is assumed to do so when taking it hurts the
+  table. A card announced in the reveal window is not played in the very next trick (communication scoring avoids likely-led cards, play scoring and search carry a small penalty);
+  `Communication.at` records the trick count at announcement.
 - **Where bots run**: easy/normal run on the server. Hard and inhuman never run on the server (Workers CPU
   limits): the room sends `botTurn { seat, level, view, delayMs }` to one connected, seated human whose
   `hello` had `canBot: true` (sticky "driver"), the browser computes the move in a Web Worker

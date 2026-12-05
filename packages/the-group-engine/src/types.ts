@@ -137,6 +137,8 @@ export interface Communication {
   seat: number;
   card: Card;
   fact: Fact;
+  /** Tricks completed when it was announced (bots avoid playing the card right after revealing it). */
+  at?: number;
 }
 
 export type MissionEndReason = "allDone" | "taskFailed" | "outOfOrder" | "cardsPlayed";
@@ -239,6 +241,7 @@ export interface CommView {
   card: Card;
   fact: Fact;
   played: boolean;
+  at?: number;
 }
 
 export interface SeatView {

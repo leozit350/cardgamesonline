@@ -268,7 +268,7 @@ export function apply(prev: GameState, seat: number, action: Action): ApplyResul
       if (!FACTS.includes(action.fact) || !trueFacts(s.hands[seat], c).includes(action.fact)) throw new RuleError("false_fact", "that is not true of the card");
       s.commUsed[seat] = true;
       if (s.revealPending) s.revealPending = s.revealPending.filter((x) => x !== seat);
-      s.comms.push({ seat, card: c, fact: action.fact });
+      s.comms.push({ seat, card: c, fact: action.fact, at: s.tricks.length });
       events.push({ type: "communicate", seat, card: c, fact: action.fact });
       break;
     }

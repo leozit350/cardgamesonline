@@ -10,7 +10,7 @@
 
 import type { Action, Card, Fact, PlayerView, TaskInstance } from "./types";
 import { DECK_SIZE } from "./playerCounts";
-import { TRUMP4_ID, cardById, trueFacts } from "./rules";
+import { TRUMP4_ID, cardById, legalPlays, trueFacts } from "./rules";
 import { isCaptainBarred, taskById } from "./tasks";
 import { predictTricks } from "./taskAi";
 import { makeSolver, type Solver } from "./solve";
@@ -22,6 +22,8 @@ const MOVES_PER_MS = 25;
 const MAX_CANDIDATES = 8;
 const MAX_COMM_OPTIONS = 3;
 const COMM_MARGIN = 0.03;
+/** Win-rate cost of playing the card announced a moment ago in the very next trick (it tells nobody anything). */
+const FRESH_PRIOR = 0.02;
 /** Trick-end nodes the exact solver may spend per (sampled deal, candidate card). */
 const SOLVE_NODES = 3000;
 /** A solver node is a few microseconds; the rollout work cap is counted in simulated card plays. */
@@ -84,6 +86,7 @@ function race<T>(options: Option<T>[], sample: () => T, budgetMs: number, scale 
 function commCtx(ctx: Ctx, me: number, card: Card, fact: Fact): Ctx {
   const c = cloneCtx(ctx);
   c.commUsed[me] = true;
+  c.freshComm[me] = card.id;
   const si = suitIndexOf(card);
   c.loc[card.id] = me;
   if (fact === "highest") c.hi[me][si] = Math.min(c.hi[me][si], card.value - 1);
@@ -133,7 +136,7 @@ export function inhumanPlay(ctx: Ctx, me: number, hand: readonly Card[], rnd: ()
   const budgetMs = opts.budgetMs ?? 1200;
   const options: Option<Card[][]>[] = ranked.slice(0, MAX_CANDIDATES).map((r) => ({
     action: { type: "play", cardId: r.card.id } as Action,
-    prior: (0.03 * Math.max(-10, Math.min(10, r.score))) / 10,
+    prior: (0.03 * Math.max(-10, Math.min(10, r.score))) / 10 - (ctx.freshComm[me] === r.card.id ? FRESH_PRIOR : 0),
     run: (hands, b) => {
       const v = rollout(ctx, hands, me, r.card, b);
       if (v >= 1 || !exact) return v;
@@ -146,6 +149,7 @@ export function inhumanPlay(ctx: Ctx, me: number, hand: readonly Card[], rnd: ()
   for (const c of comms) {
     const c2 = commCtx(ctx, me, c.card, c.fact);
     const first = rankCards(c2, me, hand)[0].card;
+    if (ctx.cur.length === 0 && first.id === c.card.id) continue; // revealing the card I then lead tells nobody anything
     options.push({
       action: { type: "communicate", cardId: c.card.id, fact: c.fact },
       prior: -COMM_MARGIN,
@@ -153,6 +157,46 @@ export function inhumanPlay(ctx: Ctx, me: number, hand: readonly Card[], rnd: ()
     });
   }
   return race(options, () => sampleHands(ctx, me, hand, rnd), budgetMs);
+}
+
+/**
+ * Exact endgame vote: with only a few tricks left, hidden hands are sampled consistent with the public information and
+ * the cooperative solver says for every legal card on how many deals the table can still complete all tasks.
+ * Returns the card that completes the most deals (ties: the policy's order), or null when it has nothing to say
+ * (too many tricks left, too few solved deals, or no card wins any deal). Work is capped in solver nodes.
+ */
+export function endgameVote(ctx: Ctx, me: number, hand: readonly Card[], rnd: () => number, maxLeft: number, maxDeals: number, nodes: number, ranked?: { card: Card; score: number }[]): Card | null {
+  const left = ctx.total - ctx.tricks.length;
+  if (left < 1 || left > maxLeft) return null;
+  const legal = legalPlays(hand, ctx.cur);
+  if (legal.length < 2) return null;
+  if (!ctx.tasks.some((t) => t.status === "pending")) return null;
+  const rk = ranked ?? rankCards(ctx, me, hand);
+  const wins = new Map<number, number>();
+  let left_ = nodes;
+  let solved = 0;
+  for (let d = 0; d < maxDeals && left_ > 0; d++) {
+    const hands = sampleHands(ctx, me, hand, rnd);
+    const solver = makeSolver({ n: ctx.n, captain: ctx.captain, total: ctx.total, tricks: ctx.tricks, cur: ctx.cur, leader: ctx.cur.length === 0 ? me : ctx.leader, tasks: ctx.tasks }, hands);
+    let complete = true;
+    const got: number[] = [];
+    for (const c of legal) {
+      const b = { nodes: Math.max(1, left_) };
+      const r = solver.first(c, b);
+      left_ -= Math.max(1, left_) - b.nodes;
+      if (r === null) { complete = false; break; }
+      if (r) got.push(c.id);
+    }
+    if (!complete) break;
+    solved++;
+    for (const id of got) wins.set(id, (wins.get(id) ?? 0) + 1);
+  }
+  if (solved < Math.min(4, maxDeals)) return null;
+  let top = 0;
+  for (const v of wins.values()) top = Math.max(top, v);
+  if (top === 0) return null;
+  for (const r of rk) if ((wins.get(r.card.id) ?? 0) === top) return r.card;
+  return null;
 }
 
 // ---- draft --------------------------------------------------------------------------------------

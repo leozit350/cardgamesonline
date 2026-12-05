@@ -8,7 +8,7 @@ export function viewFor(state: GameState, seat: number | null): PlayerView {
   const played = new Set<number>();
   for (const t of state.tricks) for (const p of t.plays) played.add(p.card.id);
   for (const p of state.trick) played.add(p.card.id);
-  const comms: CommView[] = state.comms.map((c) => ({ seat: c.seat, card: { ...c.card }, fact: c.fact, played: played.has(c.card.id) }));
+  const comms: CommView[] = state.comms.map((c) => ({ seat: c.seat, card: { ...c.card }, fact: c.fact, played: played.has(c.card.id), ...(c.at !== undefined ? { at: c.at } : {}) }));
   const seats: SeatView[] = state.hands.map((h, i) => {
     const show = (seat !== null && i === seat) || revealed;
     return {
