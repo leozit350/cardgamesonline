@@ -12,6 +12,8 @@ import type { OnlineGame } from "../game/online";
 import { useRerender } from "../../../shared/hooks";
 import { CardBack, CardFace, Coin, Logo, RoleIcon, roleName } from "./Art";
 import { Presence, Spectating } from "./Presence";
+import { Quickref } from "./Quickref";
+import { useRules } from "./dock";
 import { GameOver } from "./Results";
 
 const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Weak", normal: "Medium", hard: "Strong", inhuman: "Inhuman" };
@@ -368,10 +370,11 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
     return h === undefined ? null : { role: h, lost: false };
   };
   const stageBlock = pend && pend.stage === "block";
+  const rules = useRules();
   const targetMode = !!pick || !!drag;
 
   return (
-    <div class={`ins ins-page ins-table ${myTurn ? "my-turn" : ""} ${drag ? "ins-dragging" : ""}`} ref={rootRef} data-phase={v.phase} data-testid="table">
+    <div class={`ins ins-page ins-table ${rules.showDock ? "ins-docked" : ""} ${myTurn ? "my-turn" : ""} ${drag ? "ins-dragging" : ""}`} ref={rootRef} data-phase={v.phase} data-testid="table">
       <header class="ins-head">
         <button class="btn ghost small" onClick={onLeave} aria-label="Leave game">Leave</button>
         <Logo height={24} />
@@ -387,6 +390,7 @@ export function Table({ ctrl, onLeave }: { ctrl: GameController; onLeave: () => 
             {(["easy", "normal", "hard", "inhuman"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}
           </select>
         </label>}
+        <Quickref />
       </header>
 
       <div class="ins-wall">

@@ -195,3 +195,19 @@
 
 .ins-opp-tags .lvl-select { height: 16px; font-size: .6rem; padding: 0; line-height: 1; }
 @media (max-width: 699px) { .ins-opp-tags .lvl-select { height: 14px; font-size: .5rem; } }
+
+/* ------------------------------------------------------------ role reference ("?"): docked on wide screens, a sheet otherwise */
+.ins-qbtn { min-width: 30px; font-weight: 800; }
+.ins-qbtn.on { background: var(--accent); color: var(--accent-ink); }
+.ins-qdock { position: fixed; top: 0; right: 0; bottom: 0; width: 310px; z-index: 40; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 16px; background: var(--panel); color: var(--ink); border-left: 2px solid var(--line); box-shadow: -6px 0 24px rgba(0,0,0,.18); }
+.ins-qdock h2, .ins-qsheet h2 { margin: 6px 0; font-size: 1.05rem; padding-right: 36px; }
+.ins-qx { position: absolute; top: 8px; right: 10px; min-width: 30px; font-size: 1.1rem; line-height: 1; }
+.ins-table.ins-docked { padding-right: 310px; }
+.ins-qback { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 12px; }
+.ins-qsheet { background: var(--panel); color: var(--ink); border-radius: 16px; padding: 14px 16px; max-width: 460px; width: 100%; max-height: 86vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+.ins-qlist { list-style: none; margin: 0; padding: 0; }
+.ins-qlist li { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: .88rem; border-bottom: 1px solid var(--line); }
+.ins-qlist i { color: var(--muted); }
+.ins-qico { flex: none; }
+.ins-qfoot { font-size: .78rem; margin: 8px 0; color: var(--muted); }
+.ins-qrow { display: flex; justify-content: space-between; gap: 8px; }
