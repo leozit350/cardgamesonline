@@ -13,6 +13,7 @@ import { DECK_SIZE } from "./playerCounts";
 import { TRUMP4_ID, cardById, trueFacts } from "./rules";
 import { isCaptainBarred, taskById } from "./tasks";
 import { predictTricks } from "./taskAi";
+import { makeSolver, type Solver } from "./solve";
 import { buildCtx, chooseTask, commProtect, cloneCtx, finishRollout, pendingTargets, rankCards, rollout, sampleHands, suitIndexOf, type BotOptions, type Ctx } from "./bot";
 
 declare const performance: { now(): number } | undefined;
@@ -21,6 +22,10 @@ const MOVES_PER_MS = 25;
 const MAX_CANDIDATES = 8;
 const MAX_COMM_OPTIONS = 3;
 const COMM_MARGIN = 0.03;
+/** Trick-end nodes the exact solver may spend per (sampled deal, candidate card). */
+const SOLVE_NODES = 3000;
+/** A solver node is a few microseconds; the rollout work cap is counted in simulated card plays. */
+const NODES_PER_MOVE = 10;
 
 const hasClock = (): boolean => typeof performance !== "undefined" && !!performance;
 const clock = (): number => (hasClock() ? (performance as { now(): number }).now() : 0);
@@ -106,7 +111,22 @@ function commCandidates(ctx: Ctx, me: number, hand: readonly Card[]): { card: Ca
   return out.sort((a, b) => b.s - a.s).slice(0, MAX_COMM_OPTIONS);
 }
 
-export function inhumanPlay(ctx: Ctx, me: number, hand: readonly Card[], rnd: () => number, opts: BotOptions): Action {
+let lastHands: Card[][] | null = null;
+let lastSolver: Solver | null = null;
+/** One exact solver per sampled deal (its memo is shared by every candidate card tried on that deal). */
+function solverFor(ctx: Ctx, me: number, hands: Card[][]): Solver {
+  if (lastHands === hands && lastSolver) return lastSolver;
+  lastHands = hands;
+  lastSolver = makeSolver({ n: ctx.n, captain: ctx.captain, total: ctx.total, tricks: ctx.tricks, cur: ctx.cur, leader: ctx.cur.length === 0 ? me : ctx.leader, tasks: ctx.tasks }, hands);
+  return lastSolver;
+}
+
+/**
+ * `exact`: a candidate card also counts as a win on a sampled deal when the exact cooperative solver (perfect
+ * information, every seat on one team) finds a line that completes all tasks; the policy rollout alone misses
+ * plans that need precise teamwork. Only the inhuman level uses it.
+ */
+export function inhumanPlay(ctx: Ctx, me: number, hand: readonly Card[], rnd: () => number, opts: BotOptions, exact = false): Action {
   const ranked = rankCards(ctx, me, hand);
   const comms = commCandidates(ctx, me, hand);
   if (ranked.length === 1 && comms.length === 0) return { type: "play", cardId: ranked[0].card.id };
@@ -114,7 +134,14 @@ export function inhumanPlay(ctx: Ctx, me: number, hand: readonly Card[], rnd: ()
   const options: Option<Card[][]>[] = ranked.slice(0, MAX_CANDIDATES).map((r) => ({
     action: { type: "play", cardId: r.card.id } as Action,
     prior: (0.03 * Math.max(-10, Math.min(10, r.score))) / 10,
-    run: (hands, b) => rollout(ctx, hands, me, r.card, b),
+    run: (hands, b) => {
+      const v = rollout(ctx, hands, me, r.card, b);
+      if (v >= 1 || !exact) return v;
+      const sb = { nodes: SOLVE_NODES };
+      const won = solverFor(ctx, me, hands).first(r.card, sb) === true;
+      b.moves -= (SOLVE_NODES - sb.nodes) / NODES_PER_MOVE;
+      return won ? 1 : v;
+    },
   }));
   for (const c of comms) {
     const c2 = commCtx(ctx, me, c.card, c.fact);

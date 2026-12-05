@@ -511,7 +511,8 @@ special 2-player setup, so none is implemented; the setup lives in `playerCounts
 ## Bot level, AFK and away handling
 
 - **Levels**: easy, normal, hard, inhuman (shown as Weak, Medium, Strong, Inhuman; the internal ids stay). Inhuman is an honest (PlayerView-only) search bot with a large
-  time budget (about 0.4–1.5 s per decision); it is offered in solo and private rooms, never in public rooms.
+  time budget (about 0.4–1.5 s per decision): the hard search plus an exact cooperative solver (`solve.ts`) run on every sampled deal
+  (a card also wins a deal when some line completes all tasks) and eager communication (every seat reveals at the first window); it is offered in solo and private rooms, never in public rooms.
 - **Where bots run**: easy/normal run on the server. Hard and inhuman never run on the server (Workers CPU
   limits): the room sends `botTurn { seat, level, view, delayMs }` to one connected, seated human whose
   `hello` had `canBot: true` (sticky "driver"), the browser computes the move in a Web Worker

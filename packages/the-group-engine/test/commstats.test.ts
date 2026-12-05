@@ -49,7 +49,8 @@ describe("communication stats", () => {
       }
       if (level === "easy") continue;
       if (st.commPlayers / st.players < 0.4) throw new Error(`${level}: only ${st.commPlayers}/${st.players} players communicated`);
-      if (st.trick1 / Math.max(1, st.comms) > 0.5) throw new Error(`${level}: most communications on trick 1`);
+      // inhuman deliberately shares its most useful fact at the first reveal window (simulation: +4 points of success)
+      if (level !== "inhuman" && st.trick1 / Math.max(1, st.comms) > 0.5) throw new Error(`${level}: most communications on trick 1`);
     }
   });
 

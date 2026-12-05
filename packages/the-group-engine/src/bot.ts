@@ -511,7 +511,8 @@ export function chooseCommunication(ctx: Ctx, me: number, hand: readonly Card[],
   if (ctx.tasks.every((t) => t.status !== "pending")) return null;
   const t = ctx.tricks.length;
   if (t > 0.7 * ctx.total) return null;
-  const thr = (level === "easy" ? 2.6 : 2.2) - 0.4 * t + 0.5 * jitter;
+  // inhuman: every seat shares its most useful fact at the first reveal window (simulation: early information beats waiting)
+  const thr = level === "inhuman" ? -Infinity : (level === "easy" ? 2.6 : 2.2) - 0.4 * t + 0.5 * jitter;
   let best: { card: Card; fact: Fact; s: number } | null = null;
   for (const c of hand) {
     for (const f of trueFacts(hand, c)) {
@@ -698,7 +699,7 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
   if (view.revealPending.length > 0) throw new Error("waiting for the reveal window");
   if (view.turn !== me) throw new Error("not your turn");
   const ctx = buildCtx(view);
-  if (level === "inhuman") return inhumanPlay(ctx, me, hand, rng, opts);
+  if (level === "inhuman") return inhumanPlay(ctx, me, hand, rng, opts, true);
   // hard: the same paired determinized search as the inhuman level, on the (much smaller) hard budget
   if (level === "hard" && (opts.budgetMs === undefined || opts.budgetMs >= HARD_RACE_MIN_MS)) {
     return inhumanPlay(ctx, me, hand, rng, { ...opts, budgetMs: opts.budgetMs ?? CLIENT_BOT_BUDGET_MS.hard });
