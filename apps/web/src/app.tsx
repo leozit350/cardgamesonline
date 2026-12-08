@@ -54,7 +54,7 @@ export function App() {
   const [path, query = ""] = hash.replace(/^#/, "").split("?");
   const parts = path.split("/").filter(Boolean);
   const game = findGame(parts[0]);
-  useEffect(() => { document.title = game ? `${game.name} — ${SITE}` : SITE; }, [game]);
+  useEffect(() => { document.title = game ? `${game.name} — ${SITE}` : `${SITE}: free card games in your browser`; }, [game]);
   if (game) return <GameHost game={game} path={parts.slice(1)} query={new URLSearchParams(query)} />;
   return <Hub />;
 }

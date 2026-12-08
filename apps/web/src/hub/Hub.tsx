@@ -48,6 +48,7 @@ export function Hub() {
       </section>
       <footer class="foot">
         <p>AI coding tools were used extensively in building this project.</p>
+        <p><a href={`${import.meta.env.BASE_URL}about.html`}>About the site and games</a></p>
         <p><a class="gh-link" href="https://github.com/leozit350/cardgamesonline" target="_blank" rel="noopener noreferrer">Source code on GitHub</a></p>
       </footer>
     </main>
