@@ -46,6 +46,14 @@ name = "WOLF_LOBBY"
 class_name = "WolfLobby"
 
 [[durable_objects.bindings]]
+name = "QUANTUM_ROOM"
+class_name = "QuantumRoom"
+
+[[durable_objects.bindings]]
+name = "QUANTUM_LOBBY"
+class_name = "QuantumLobby"
+
+[[durable_objects.bindings]]
 name = "PREDICTION_ROOM"
 class_name = "PredictionRoom"
 
@@ -101,3 +109,7 @@ new_sqlite_classes = ["BeetleRoom", "BeetleLobby"]
 [[migrations]]
 tag = "v8"
 new_sqlite_classes = ["InsurrectionRoom", "InsurrectionLobby"]
+
+[[migrations]]
+tag = "v10"
+new_sqlite_classes = ["QuantumRoom", "QuantumLobby"]

@@ -14,6 +14,8 @@ import { MAX_PLAYERS as BC_MAX, MIN_PLAYERS as BC_MIN } from "@cgo/beetle-craps-
 import { Thumb as BeetleThumb } from "./beetle-craps/Thumb";
 import { MAX_PLAYERS as IN_MAX, MIN_PLAYERS as IN_MIN } from "@cgo/insurrection-engine";
 import { Thumb as InsurrectionThumb } from "./insurrection/Thumb";
+import { MAX_PLAYERS as QC_MAX, MIN_PLAYERS as QC_MIN } from "@cgo/quantum-cats-engine";
+import { Thumb as QuantumCatsThumb } from "./quantum-cats/Thumb";
 import { Thumb as PickAndPlayThumb } from "./pick-and-play/Thumb";
 
 /** All games shown in the hub, in display order. A new game = its folder under games/ + one entry here. */
@@ -105,6 +107,17 @@ export const GAMES: GameEntry[] = [
     Thumb: InsurrectionThumb,
     statsKey: "insurrection",
     load: () => import("./insurrection"),
+  },
+  {
+    id: "quantum-cats",
+    name: "Quantum Cats",
+    tagline: "Trick-taking with colourless cards: declare a colour as you play, claim the board, and don't be the one who causes a paradox.",
+    credit: "An unofficial fan recreation of the card game Cat in the Box (Muneyuki Yokouchi; Hobby Japan / Bezier Games). Not affiliated.",
+    players: `${QC_MIN}–${QC_MAX} players`,
+    route: "#/quantum-cats",
+    Thumb: QuantumCatsThumb,
+    statsKey: "quantum-cats",
+    load: () => import("./quantum-cats"),
   },
 ];
 

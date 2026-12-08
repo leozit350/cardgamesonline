@@ -154,6 +154,22 @@ Online rooms (public or private), quick play with bots, bot difficulty choice an
 > Tahta, Indie Boards & Cards / La Mame Games). It is not affiliated with or endorsed by its
 > publisher. All art, names and visual design are original.
 
+### Quantum Cats (2–5 players)
+
+A trick-taking game where the cards have numbers but no colour. When you play a card you declare
+its colour (red is trump) and put your token on that colour/number space of a shared board, and
+every space can be claimed only once. Declare off the led colour and you lose that colour for the
+rest of the round. Predict your tricks, grow a connected group of tokens for a bonus, and don't be
+the player who has nothing left to declare: that's a paradox, and it costs you.
+
+Tap a card, then one of the colour buttons (illegal colours are greyed out with the reason), or
+tap a glowing space on the board directly. Online rooms (public or private), quick play with bots,
+bot difficulty choice, AFK/bot takeover and solo mode for 2–5 players.
+
+> Quantum Cats is an unofficial fan recreation of the rules of the card game **Cat in the Box**
+> (Muneyuki Yokouchi; Hobby Japan / Bezier Games). It is not affiliated with or endorsed by its
+> publishers. All art, names and visual design are original.
+
 ## Layout
 
 | Path | What |

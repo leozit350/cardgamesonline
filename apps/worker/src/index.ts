@@ -29,6 +29,8 @@
 // Routes for The Group (3-5 players, cooperative; see packages/the-group-engine/src/protocol.ts), same shapes under
 //   /api/the-group/ (GroupRoom / GroupLobby DOs); rooms and fresh quickplay bodies also take optional
 //   mode ("campaign"|"free"), mission (1-30) and targetDifficulty.
+// Routes for Quantum Cats (2-5 players, see packages/quantum-cats-engine/src/protocol.ts), same shapes under
+//   /api/quantum-cats/ (QuantumRoom / QuantumLobby DOs).
 // The client sends its own random playerId so the server can reserve a seat for it
 // (30 s) before it opens the WebSocket. CORS origins come from env ALLOWED_ORIGINS
 // (comma separated, "*" allowed). Durable Objects: Room (one per code), Lobby (singleton).
@@ -41,6 +43,7 @@ import { DEFAULT_PLAYERS as PR_DEFAULT_PLAYERS, isPlayerCount as isPrPlayerCount
 import { DEFAULT_PLAYERS as BC_DEFAULT_PLAYERS, isPlayerCount as isBcPlayerCount } from "@cgo/beetle-craps-engine";
 import { DEFAULT_PLAYERS as WF_DEFAULT_PLAYERS, isPlayerCount as isWfPlayerCount, type BotLevelName } from "@cgo/wolf-in-the-forest-engine";
 import { DEFAULT_PLAYERS as TG_DEFAULT_PLAYERS, CAMPAIGN_MISSIONS as TG_MISSIONS, isPlayerCount as isTgPlayerCount, maxTarget as tgMaxTarget } from "@cgo/the-group-engine";
+import { DEFAULT_PLAYERS as QC_DEFAULT_PLAYERS, isPlayerCount as isQcPlayerCount, type BotLevelName as QcBotLevel } from "@cgo/quantum-cats-engine";
 import type { Env } from "./env";
 import { CODE_RE, generateCode, originAllowed, validPlayerId } from "./util";
 
@@ -60,6 +63,8 @@ export { WolfRoom } from "./wolf-in-the-forest/room";
 export { WolfLobby } from "./wolf-in-the-forest/lobby";
 export { GroupRoom } from "./the-group/room";
 export { GroupLobby } from "./the-group/lobby";
+export { QuantumRoom } from "./quantum-cats/room";
+export { QuantumLobby } from "./quantum-cats/lobby";
 
 function corsHeaders(env: Env, req: Request): Record<string, string> {
   const allow = originAllowed(env, req.headers.get("Origin"));
@@ -159,6 +164,11 @@ export default {
           games["wolf-in-the-forest"] = await env.WOLF_LOBBY.get(env.WOLF_LOBBY.idFromName("lobby")).stats();
         } catch (e) {
           console.error("wolf-in-the-forest stats failed", e);
+        }
+        try {
+          games["quantum-cats"] = await env.QUANTUM_LOBBY.get(env.QUANTUM_LOBBY.idFromName("lobby")).stats();
+        } catch (e) {
+          console.error("quantum-cats stats failed", e);
         }
         try {
           games["prediction"] = await env.PREDICTION_LOBBY.get(env.PREDICTION_LOBBY.idFromName("lobby")).stats();
@@ -426,6 +436,64 @@ export default {
         if (!CODE_RE.test(code)) return json({ error: "not_found" }, 404, cors);
         const stub = env.WOLF_ROOM.get(env.WOLF_ROOM.idFromName(code));
         if (wm[2]) {
+          if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "upgrade_required" }, 426, cors);
+          const origin = req.headers.get("Origin");
+          if (origin && !originAllowed(env, origin)) return json({ error: "origin_not_allowed" }, 403, cors);
+          return stub.fetch(req);
+        }
+        const info = await stub.info();
+        if (!info) return json({ error: "not_found" }, 404, cors);
+        return json(info, 200, cors);
+      }
+
+      // ---- Quantum Cats ----
+      if (path === "/api/quantum-cats/quickplay" && req.method === "POST") {
+        const body = await readBody(req);
+        if (!validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+        const lobby = env.QUANTUM_LOBBY.get(env.QUANTUM_LOBBY.idFromName("lobby"));
+        const fresh = body.fresh === true;
+        let n = QC_DEFAULT_PLAYERS;
+        if (body.numPlayers !== undefined) {
+          if (!isQcPlayerCount(body.numPlayers)) return json({ error: "bad_num_players" }, 400, cors);
+          n = body.numPlayers;
+        }
+        let level: QcBotLevel = "normal";
+        if (body.botLevel !== undefined) {
+          if (body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard") return json({ error: "bad_bot_level" }, 400, cors);
+          level = body.botLevel;
+        }
+        const code = await lobby.quickplay(body.playerId, fresh, n, level);
+        return json({ code }, 200, cors);
+      }
+
+      if (path === "/api/quantum-cats/lobby" && req.method === "GET") {
+        const lobby = env.QUANTUM_LOBBY.get(env.QUANTUM_LOBBY.idFromName("lobby"));
+        return json(await lobby.stats(), 200, cors);
+      }
+
+      if (path === "/api/quantum-cats/rooms" && req.method === "POST") {
+        const body = await readBody(req);
+        if (!validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+        const n = body.numPlayers === undefined ? QC_DEFAULT_PLAYERS : body.numPlayers;
+        if (!isQcPlayerCount(n)) return json({ error: "bad_num_players" }, 400, cors);
+        const isPublic = body.isPublic === true;
+        if (body.botLevel !== undefined && body.botLevel !== "easy" && body.botLevel !== "normal" && body.botLevel !== "hard") return json({ error: "bad_bot_level" }, 400, cors);
+        const botLevel = body.botLevel as QcBotLevel | undefined;
+        for (let i = 0; i < 8; i++) {
+          const code = generateCode();
+          const room = env.QUANTUM_ROOM.get(env.QUANTUM_ROOM.idFromName(code));
+          const ok = await room.init({ code, isPublic, numPlayers: n, hostId: body.playerId, reservePlayerId: body.playerId, startNow: false, botLevel });
+          if (ok) return json({ code }, 200, cors);
+        }
+        return json({ error: "no_code" }, 503, cors);
+      }
+
+      const qm = path.match(/^\/api\/quantum-cats\/rooms\/([^/]+)(\/ws)?$/);
+      if (qm && req.method === "GET") {
+        const code = decodeURIComponent(qm[1]).toUpperCase();
+        if (!CODE_RE.test(code)) return json({ error: "not_found" }, 404, cors);
+        const stub = env.QUANTUM_ROOM.get(env.QUANTUM_ROOM.idFromName(code));
+        if (qm[2]) {
           if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "upgrade_required" }, 426, cors);
           const origin = req.headers.get("Origin");
           if (origin && !originAllowed(env, origin)) return json({ error: "origin_not_allowed" }, 403, cors);
