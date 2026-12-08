@@ -468,6 +468,50 @@ special 2-player setup, so none is implemented; the setup lives in `playerCounts
   tap (targeted: then tap an opponent) or drag onto an opponent; bluffs are marked. Coin, reveal, replacement,
   lose and exchange flights use translate + uniform scale only, with real elements hidden until they land.
 
+## Quantum Cats rules (authoritative for `packages/quantum-cats-engine`)
+
+- Cards: five copies of each number; no printed colour. Colours are declared on play: red (trump), blue,
+  yellow, green. Board: 4 colour rows × 9 number columns, one space per colour/number.
+- By player count (`playerCounts.ts`): 5p numbers 1–9, deal 9, 7 tricks; 4p 1–8, deal 10, 8 tricks (the 9
+  column is blocked); 3p 1–6, deal 10, 8 tricks; 2p 1–5, deal 10 each + 5 to a centre pile, 8 tricks (columns
+  6–9 blocked). Rounds = number of players; the start player is random in round 1 and then moves one seat on.
+- Round: everyone sets one card aside at the same time (out of the round). Then predictions in seat order
+  from the start player (3p: 1, 3 or 4; 4–5p: 0–4; 2p: none). The start player leads the first trick.
+- Declaring (card n, colour c) is legal iff space (c, n) is empty and the player still has marker c. The leader
+  may not declare red until a token is in the red row, unless no other colour is possible with any card in hand.
+  A follower who declares a colour other than the led one loses the led-colour marker (if still held). Follow
+  suit is not compulsory. The highest red wins, else the highest of the led colour; the winner leads next.
+  Play stops when everyone has one card left (that card is unused).
+- Paradox: when the player to act has no legal (card, colour), the engine ends the round at once (event
+  `paradox` with the revealed hand); the current trick has no winner and its tokens stay.
+- Scoring: +1 per trick; bonus = largest orthogonally connected group of own tokens if tricks == prediction
+  (2p: tricks <= 4). The paradox causer scores −1 per trick and no bonus. Highest total wins; ties go to the
+  best final-round score; still tied = shared win (`winners` array).
+- 2 players: 3 of the 5 centre cards are revealed; each number puts a neutral token in green, a duplicate also
+  in yellow, a third copy in blue. One space stays empty at round end (expected).
+- ASSUMPTIONS (not printed in the rules text): 4 and 5 players may predict 0–4; the board's number columns are
+  in plain 1–9 order and the colour rows are red, blue, yellow, green from top to bottom (adjacency for the
+  group bonus follows this layout).
+
+### Quantum Cats implementation notes
+
+- Engine `@cgo/quantum-cats-engine`: `newGame`, `apply(state, seat, action)` (throws `RuleError`),
+  `nextRound`, `legalActions`, `seatsToAct` (all seats still choosing during the simultaneous set-aside step),
+  `legalMoves`/`whyIllegal` (shared with the UI), `viewFor`, `chooseBotAction(view, level, rng?, { budgetMs?, maxMoves? })`,
+  `botDelayMs`/`ANIM_MS`. Actions: `discard {card}`, `predict {n}`, `play {card, colour}` (colour index 0–3).
+- Bots (PlayerView only): normal scores each (card, colour) by trick intent (short of the prediction, exactly
+  on it, or past it), the (card, colour) options the rest of the hand keeps (paradox avoidance, marker loss)
+  and adjacency to own tokens. Hard plays the best six candidates out to round end on sampled deals of the
+  unseen cards (heuristic rollouts), capped by time and simulated moves (`SERVER_HARD_BUDGET_MS` = 3 on the
+  server, 40 in solo). Easy is noisy. Self-play (4p): hard ~9.3 vs normal ~4.8 points per game; normal beats easy.
+  Paradoxes are frequent by design (4p fills all 32 spaces exactly).
+- Server: `QuantumRoom` / `QuantumLobby` (`QUANTUM_ROOM` / `QUANTUM_LOBBY`, migration `v10`) in
+  `apps/worker/src/quantum-cats/`, routes `/api/quantum-cats/`, stats key `quantum-cats`. All bot levels are
+  computed server-side. A `discard` action skips the stale-version check (simultaneous step, own seat only).
+  Smoke test: `apps/worker/scripts/smoke-quantum-cats.mjs`.
+- Web: `apps/web/src/games/quantum-cats/` (debug hook `window.__qc`, CSS scoped `.qc`/`qc-`). Pick a card,
+  then a colour button (illegal ones disabled with the reason), or tap a glowing board space.
+
 ## Web client (Vite + Preact, GitHub Pages)
 
 - `VITE_SERVER_URL` env var for the worker base URL (default `http://localhost:8787`).

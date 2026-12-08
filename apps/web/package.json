@@ -16,6 +16,7 @@
     "@cgo/prediction-engine": "*",
     "@cgo/beetle-craps-engine": "*",
     "@cgo/insurrection-engine": "*",
+    "@cgo/quantum-cats-engine": "*",
     "@pnp/engine": "*",
     "preact": "^11.2.0"
   },
