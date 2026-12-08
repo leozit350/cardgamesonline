@@ -15,6 +15,7 @@
     "@cgo/frame-0-engine": "*",
     "@cgo/prediction-engine": "*",
     "@cgo/beetle-craps-engine": "*",
+    "@cgo/ninety-nine-up-engine": "*",
     "@cgo/insurrection-engine": "*",
     "@cgo/quantum-cats-engine": "*",
     "@pnp/engine": "*",

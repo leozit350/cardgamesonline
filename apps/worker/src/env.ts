@@ -16,6 +16,8 @@ import type { InsurrectionRoom } from "./insurrection/room";
 import type { Frame0Room } from "./frame-0/room";
 import type { QuantumLobby } from "./quantum-cats/lobby";
 import type { QuantumRoom } from "./quantum-cats/room";
+import type { NinetyNineLobby } from "./ninety-nine-up/lobby";
+import type { NinetyNineRoom } from "./ninety-nine-up/room";
 
 export interface Env {
   ROOM: DurableObjectNamespace<Room>;
@@ -36,6 +38,8 @@ export interface Env {
   INSURRECTION_LOBBY: DurableObjectNamespace<InsurrectionLobby>;
   QUANTUM_ROOM: DurableObjectNamespace<QuantumRoom>;
   QUANTUM_LOBBY: DurableObjectNamespace<QuantumLobby>;
+  NN_ROOM: DurableObjectNamespace<NinetyNineRoom>;
+  NN_LOBBY: DurableObjectNamespace<NinetyNineLobby>;
   ALLOWED_ORIGINS?: string;
   /** Optional test overrides (milliseconds, as strings). */
   TAKEOVER_MS?: string;

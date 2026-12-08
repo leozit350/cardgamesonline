@@ -16,6 +16,8 @@ rules of popular tabletop card games, with original names and art.
 | [Prediction](#prediction-26-players) | 2–6 | Prophecy |
 | [Beetle Craps](#beetle-craps-26-players) | 2–6 | Cockroach Poker |
 | [Insurrection](#insurrection-26-players) | 2–6 | Coup |
+| [Quantum Cats](#quantum-cats-25-players) | 2–5 | Cat in the Box |
+| [Ninety-Nine Up](#ninety-nine-up-28-players) | 2–8 | O'NO 99 |
 
 Every game has private rooms with a shareable code, quick play (join a public game and take a
 bot's seat), bot opponents with a choice of difficulty, and a solo mode that runs entirely in the browser.
@@ -190,6 +192,22 @@ bot difficulty choice, AFK/bot takeover and solo mode for 2–5 players.
 > Quantum Cats is an unofficial fan recreation of the rules of the card game **Cat in the Box**
 > (Muneyuki Yokouchi; Hobby Japan / Bezier Games). It is not affiliated with or endorsed by its
 > publishers. All art, names and visual design are original.
+
+### Ninety-Nine Up (2–8 players)
+
+Push a shared running total up one card at a time and never be the player who takes it past 99.
+Hold four cards, play one, draw back up. Number cards 0 to 10 add, Minus ten subtracts (the total
+may go below zero), Reverse turns play around, Play two forces the next player to play two cards in
+a row, and the 99 card can never be played: it just clogs your hand. If none of your cards fits, you
+bust. **Tokens** mode (default and quick play): three tokens each, a bust costs one and deals a new
+round, busting with none left knocks you out. **Sudden death**: a bust knocks you out at once and
+play carries on; four 99s in hand may be swapped. Last player standing wins. Original boiler-room
+art with a pressure gauge for the total. Online rooms (public or private, mode chosen by the host),
+quick play with bots, three bot levels and solo mode.
+
+> Ninety-Nine Up is an unofficial fan recreation of the rules of the card game **O'NO 99**
+> (Mattel). It is not affiliated with or endorsed by its publisher. All art, names and visual
+> design are original.
 
 ## Layout
 
