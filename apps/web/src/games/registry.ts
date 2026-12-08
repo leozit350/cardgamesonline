@@ -14,6 +14,8 @@ import { MAX_PLAYERS as BC_MAX, MIN_PLAYERS as BC_MIN } from "@cgo/beetle-craps-
 import { Thumb as BeetleThumb } from "./beetle-craps/Thumb";
 import { MAX_PLAYERS as IN_MAX, MIN_PLAYERS as IN_MIN } from "@cgo/insurrection-engine";
 import { Thumb as InsurrectionThumb } from "./insurrection/Thumb";
+import { MAX_PLAYERS as NN_MAX, MIN_PLAYERS as NN_MIN } from "@cgo/ninety-nine-up-engine";
+import { Thumb as NinetyNineThumb } from "./ninety-nine-up/Thumb";
 import { Thumb as PickAndPlayThumb } from "./pick-and-play/Thumb";
 
 /** All games shown in the hub, in display order. A new game = its folder under games/ + one entry here. */
@@ -105,6 +107,17 @@ export const GAMES: GameEntry[] = [
     Thumb: InsurrectionThumb,
     statsKey: "insurrection",
     load: () => import("./insurrection"),
+  },
+  {
+    id: "ninety-nine-up",
+    name: "Ninety-Nine Up",
+    tagline: "Push the running total up card by card and never be the one who takes it past 99.",
+    credit: "An unofficial fan recreation of the card game O'NO 99 (Mattel). Not affiliated.",
+    players: `${NN_MIN}–${NN_MAX} players`,
+    route: "#/ninety-nine-up",
+    Thumb: NinetyNineThumb,
+    statsKey: "ninety-nine-up",
+    load: () => import("./ninety-nine-up"),
   },
 ];
 

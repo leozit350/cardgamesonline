@@ -14,6 +14,8 @@ import type { BeetleRoom } from "./beetle-craps/room";
 import type { InsurrectionLobby } from "./insurrection/lobby";
 import type { InsurrectionRoom } from "./insurrection/room";
 import type { Frame0Room } from "./frame-0/room";
+import type { NinetyNineLobby } from "./ninety-nine-up/lobby";
+import type { NinetyNineRoom } from "./ninety-nine-up/room";
 
 export interface Env {
   ROOM: DurableObjectNamespace<Room>;
@@ -32,6 +34,8 @@ export interface Env {
   BEETLE_LOBBY: DurableObjectNamespace<BeetleLobby>;
   INSURRECTION_ROOM: DurableObjectNamespace<InsurrectionRoom>;
   INSURRECTION_LOBBY: DurableObjectNamespace<InsurrectionLobby>;
+  NN_ROOM: DurableObjectNamespace<NinetyNineRoom>;
+  NN_LOBBY: DurableObjectNamespace<NinetyNineLobby>;
   ALLOWED_ORIGINS?: string;
   /** Optional test overrides (milliseconds, as strings). */
   TAKEOVER_MS?: string;

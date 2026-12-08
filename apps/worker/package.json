@@ -15,6 +15,7 @@
     "@cgo/prediction-engine": "*",
     "@cgo/beetle-craps-engine": "*",
     "@cgo/insurrection-engine": "*",
+    "@cgo/ninety-nine-up-engine": "*",
     "@pnp/engine": "*"
   },
   "devDependencies": {

@@ -43,6 +43,8 @@ import { DEFAULT_PLAYERS as WF_DEFAULT_PLAYERS, isPlayerCount as isWfPlayerCount
 import { DEFAULT_PLAYERS as TG_DEFAULT_PLAYERS, CAMPAIGN_MISSIONS as TG_MISSIONS, isPlayerCount as isTgPlayerCount, maxTarget as tgMaxTarget } from "@cgo/the-group-engine";
 import type { Env } from "./env";
 import { CODE_RE, generateCode, originAllowed, validPlayerId } from "./util";
+// Ninety-Nine Up (2-8 players): routes under /api/ninety-nine-up/ live in ./ninety-nine-up/routes.ts (NinetyNineRoom / NinetyNineLobby DOs).
+import { handleNinetyNine, ninetyNineStats } from "./ninety-nine-up/routes";
 
 export { Room } from "./room";
 export { Lobby } from "./lobby";
@@ -60,6 +62,8 @@ export { WolfRoom } from "./wolf-in-the-forest/room";
 export { WolfLobby } from "./wolf-in-the-forest/lobby";
 export { GroupRoom } from "./the-group/room";
 export { GroupLobby } from "./the-group/lobby";
+export { NinetyNineRoom } from "./ninety-nine-up/room";
+export { NinetyNineLobby } from "./ninety-nine-up/lobby";
 
 function corsHeaders(env: Env, req: Request): Record<string, string> {
   const allow = originAllowed(env, req.headers.get("Origin"));
@@ -175,6 +179,11 @@ export default {
         } catch (e) {
           console.error("insurrection stats failed", e);
         }
+        try {
+          games["ninety-nine-up"] = await ninetyNineStats(env);
+        } catch (e) {
+          console.error("ninety-nine-up stats failed", e);
+        }
         return json({ games }, 200, { ...cors, "Cache-Control": "no-store" });
       }
 
@@ -199,6 +208,9 @@ export default {
         }
         return json({ error: "no_code" }, 503, cors);
       }
+
+      const nn = await handleNinetyNine(req, path, env, cors);
+      if (nn) return nn;
 
       // ---- Frame-0 ----
       if (path === "/api/frame-0/quickplay" && req.method === "POST") {

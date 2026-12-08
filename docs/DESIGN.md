@@ -468,6 +468,79 @@ special 2-player setup, so none is implemented; the setup lives in `playerCounts
   tap (targeted: then tap an opponent) or drag onto an opponent; bluffs are marked. Coin, reveal, replacement,
   lose and exchange flights use translate + uniform scale only, with real elements hidden until they land.
 
+## Ninety-Nine Up rules (authoritative for `packages/ninety-nine-up-engine`)
+
+Recreates the 2022 card set with the 1980s rules, as decided by the owner. 2-8 players.
+
+- Deck, 112 cards (codes in `playerCounts.ts`): 0 x8; 1-9 x6 each; 10 x10; Minus ten x10; Reverse x10;
+  Play two x10; "99" x10. Deal 4 each (one at a time, starting left of the dealer). The running total
+  starts at 0 every round; play starts left of the dealer and goes clockwise (seat + 1).
+- Turn: play one card, the total updates, draw back to 4. When the draw pile is empty the discard pile
+  except its top card is shuffled into a new draw pile (if that is still empty the hand stays short).
+- Numbers add their value. Minus ten subtracts 10 and the total may go below zero. Reverse: total
+  unchanged, direction flips. Play two: total unchanged; the next player must play two cards, drawing
+  after each. A Reverse or Play two played as either of those two cards passes a fresh two-card
+  obligation on (to the next player in the, possibly new, direction); Play twos never stack beyond two.
+  The 99 card can never be played.
+- Bust: the player to move has no card that keeps the total at 99 or below (only 99s, or numbers that
+  overflow). The engine detects this itself right after the previous move (there is no "bust"
+  action); it can chain in Sudden death.
+- **Tokens** (default; quick play and every public room): 3 tokens each. A bust costs a token and ends
+  the round (phase `roundEnd`, then `nextRound`: fresh shuffle and deal for the living players, total 0,
+  direction clockwise). Busting with 0 tokens eliminates. **Sudden death** (private rooms and solo
+  only): a bust eliminates at once, the busted hand goes to the bottom of the discard pile, play goes
+  on with the next living player in the current direction at the same total. Only in this mode a
+  player whose hand is exactly four 99s may `swap` them for four new cards instead of playing. The
+  last living player wins.
+
+### Ninety-Nine Up assumptions
+
+Ambiguities resolved for the engine (change them in `game.ts` if the owner decides otherwise):
+
+1. **Who starts after a bust (Tokens):** the player who busted leads the next round (the dealer is
+   shown as the living player before them). If they were eliminated, the next living player clockwise
+   leads. The very first dealer is random.
+2. **Reverse with two players** is a plain 0, also under a Play two obligation (it does not pass the
+   obligation back). With more than two players alive it reverses (in Sudden death "two players"
+   counts the living ones).
+3. **Reverse as the first of two forced cards** ends the turn and passes the two-card obligation; the
+   player does not play their second card. Same for Play two.
+4. **Busting under a Play two obligation** (either card) is a normal bust; in Sudden death the next
+   player owes only one card.
+5. **Swap (Sudden death):** allowed only when the hand is exactly four 99s. It does not count as a
+   played card (a pending Play two obligation remains); the 99s go to the bottom of the discard pile
+   and four new cards are drawn. Holding four 99s in Tokens mode is simply a bust.
+6. **Sudden death bust:** the busted player's cards go to the bottom of the discard pile (so the top
+   card stays the last one played). Direction and total are unchanged.
+7. Hands are shown sorted; card identity is all that matters.
+8. With 8 players the deck still has 80 cards after the deal, so there is no shortage.
+
+### Ninety-Nine Up implementation notes
+
+- Engine `@cgo/ninety-nine-up-engine`: `newGame({numPlayers, mode, seed})`, `apply` (throws `RuleError`),
+  `nextRound`, `legalActions`, `isLegal`, `viewFor`, `chooseBotAction(view, level, rng?)`, `botDelayMs`/`ANIM_MS`.
+  Actions `play {card}` and `swap`. Events: `start`, `play`, `draw` (count only), `reshuffle`, `swap`,
+  `bust`, `roundEnd`, `gameOver`. The view shows only the viewer's hand, counts for others, and the
+  public discard composition (`discardCounts`) for card counting.
+- Bots (levels easy/normal/hard only, all computed by the server): normal plays its highest fitting
+  number and spends escape cards (0, Reverse, Play two, Minus ten, kept in that order) only when no
+  number fits. Easy plays randomly 60% of the time. Hard, once the total is 60+, runs 40 short rollouts
+  per decision (hidden cards dealt at random from the unseen pool, round played on with the normal
+  policy) and deviates from the normal choice only when the rollouts clearly prefer another card (for
+  example a Play two aimed at a likely stuck neighbour, or keeping an escape). About 0.6 ms worst case
+  locally. Simple static variants (other escape orders, early Play two attacks, playing low numbers)
+  all tested worse than or equal to normal over thousands of games; the game is largely luck.
+- Server: `NinetyNineRoom` / `NinetyNineLobby` (bindings `NN_ROOM` / `NN_LOBBY`, migration `v9`) in
+  `apps/worker/src/ninety-nine-up/`, adapted from Frame-0 (rounds with `nextRound` votes and the
+  `ADVANCE_MS` auto-advance) without browser bot delegation. HTTP routes live in
+  `apps/worker/src/ninety-nine-up/routes.ts` (one call from `src/index.ts`). `RoomInfo.mode`; the host
+  may change `mode` in the lobby of a private room (`config {mode}`); public rooms are always Tokens.
+  Stats key `ninety-nine-up`. Smoke: `scripts/smoke-ninety-nine-up.mjs`.
+- Web: `apps/web/src/games/ninety-nine-up/` (debug hook `window.__nn`, CSS scoped `.nn`/`nn-`). Opponents
+  in a top row (card backs, tokens), a pressure gauge with the total, discard and draw piles and the
+  direction in the middle, a short log, my hand at the bottom (tap or keys 1-4; unplayable cards are
+  greyed out). Round-over and game-over dialogs.
+
 ## Web client (Vite + Preact, GitHub Pages)
 
 - `VITE_SERVER_URL` env var for the worker base URL (default `http://localhost:8787`).
