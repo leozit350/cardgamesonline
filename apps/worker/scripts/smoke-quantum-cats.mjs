@@ -1,4 +1,4 @@
-// Quantum Cats smoke test against a running `wrangler dev` (default http://localhost:8792).
+// Quantum Cats smoke test against a running `wrangler dev` (default http://localhost:8787).
 // Creates a private 3-player room, connects a human who plays with the engine's bot,
 // checks that the server bot moves, a round finishes, stats/quick play work.
 import { execFileSync } from "node:child_process";
@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const BASE = process.env.BASE ?? "http://localhost:8792";
+const BASE = process.env.BASE ?? "http://localhost:8787";
 const WS = BASE.replace(/^http/, "ws");
 const API = BASE + "/api/quantum-cats";
 const rid = () => "smoke-" + Math.random().toString(36).slice(2, 12);
