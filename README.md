@@ -2,10 +2,28 @@
 
 **Play now: https://leozit350.github.io/cardgamesonline/**
 
-A small hub of card games you can play in your browser. The home page lists the games, with
-how many people are playing each right now; pick one and play online with friends, drop into a
-public game, or play solo against bots. More games will be added over time; each one is a
-self-contained module (see [docs/DESIGN.md](docs/DESIGN.md), "Adding a new game").
+Free card games you can play in your browser: online with friends, in public games, or solo
+against bots. No download and no account needed. All games are fan-made recreations of the
+rules of popular tabletop card games, with original names and art.
+
+| Game | Players | Unofficial recreation of |
+| --- | --- | --- |
+| [Pick & Play](#pick--play-25-players) | 2–5 | SCOUT |
+| [Frame-0](#frame-0-24-players) | 2–4 | Rack-O |
+| [Bazaar Run](#bazaar-run-2-players) | 2 | Jaipur |
+| [The Group](#the-group-3-5-players-cooperative) | 3–5, co-op | The Crew: Mission Deep Sea |
+| [The Wolf in the Woods](#the-wolf-in-the-woods-2-players) | 2 | The Fox in the Forest |
+| [Prediction](#prediction-26-players) | 2–6 | Prophecy |
+| [Beetle Craps](#beetle-craps-26-players) | 2–6 | Cockroach Poker |
+| [Insurrection](#insurrection-26-players) | 2–6 | Coup |
+
+Every game has private rooms with a shareable code, quick play (join a public game and take a
+bot's seat), bot opponents with a choice of difficulty, and a solo mode that runs entirely in the browser.
+It works on phones and desktops. The home page shows how many people are playing each game right
+now.
+
+This project is not affiliated with or endorsed by the designers or publishers of the original
+games.
 
 > **AI disclosure:** This repository is AI generated. AI coding tools were used extensively to design and build it.
 
@@ -85,6 +103,7 @@ bots, bot difficulty in private rooms and solo mode.
 > The Group is an unofficial fan recreation of the rules of the card game **The Crew: Mission Deep
 > Sea** (Thomas Sing, KOSMOS). It is not affiliated with or endorsed by its publisher. All art,
 > names and visual design are original.
+
 ### The Wolf in the Woods (2 players)
 
 A trick-taking duel with 33 cards (three suits, ranks 1-11). Each round both players get 13
@@ -103,6 +122,7 @@ for an absent player), bot difficulty choice in private rooms and solo mode.
 > in the Forest** (designed by Joshua Buergel, published by Foxtrot Games / Renegade Game
 > Studios). It is not affiliated with or endorsed by its publisher. All art, names and visual
 > design are original.
+
 ### Prediction (2–6 players)
 
 Predict your own tricks. Before each round you secretly set suited cards aside, face down: their
@@ -137,6 +157,7 @@ private rooms and solo mode.
 > Beetle Craps is an unofficial fan recreation of the rules of the card game **Cockroach Poker**
 > (Jacques Zeimet, Drei Magier Spiele). It is not affiliated with or endorsed by its publisher. All
 > art, names and visual design are original.
+
 ### Insurrection (2–6 players)
 
 A bluffing game in a restless city-state. You hold two hidden influence cards and a few coins;
