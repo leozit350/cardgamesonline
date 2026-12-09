@@ -1,0 +1,16 @@
+import type { BotLevel } from "@cgo/star-traders-engine";
+import "./style.css";
+import { Home } from "./ui/Home";
+import { RoomPage } from "./ui/RoomPage";
+import { SoloPage } from "./ui/SoloPage";
+
+/** Game entry point loaded lazily by the router. `path` = segments after `#/star-traders`. */
+export default function StarTraders({ path, query }: { path: string[]; query: URLSearchParams }) {
+  if (path[0] === "room" && path[1]) return <RoomPage key={path[1].toUpperCase()} code={path[1].toUpperCase()} />;
+  if (path[0] === "solo") {
+    const lv = query.get("level");
+    const level: BotLevel = lv === "easy" || lv === "hard" ? lv : "normal";
+    return <SoloPage key={query.toString()} level={level} />;
+  }
+  return <Home />;
+}

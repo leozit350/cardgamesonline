@@ -18,6 +18,7 @@
     "@cgo/ninety-nine-up-engine": "*",
     "@cgo/insurrection-engine": "*",
     "@cgo/quantum-cats-engine": "*",
+    "@cgo/star-traders-engine": "*",
     "@pnp/engine": "*",
     "preact": "^11.2.0"
   },

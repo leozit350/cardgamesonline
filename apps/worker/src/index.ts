@@ -48,6 +48,7 @@ import type { Env } from "./env";
 import { CODE_RE, generateCode, originAllowed, validPlayerId } from "./util";
 // Ninety-Nine Up (2-8 players): routes under /api/ninety-nine-up/ live in ./ninety-nine-up/routes.ts (NinetyNineRoom / NinetyNineLobby DOs).
 import { handleNinetyNine, ninetyNineStats } from "./ninety-nine-up/routes";
+import { handleStar, starStats } from "./star-traders/routes";
 
 export { Room } from "./room";
 export { Lobby } from "./lobby";
@@ -67,6 +68,8 @@ export { GroupRoom } from "./the-group/room";
 export { GroupLobby } from "./the-group/lobby";
 export { QuantumRoom } from "./quantum-cats/room";
 export { QuantumLobby } from "./quantum-cats/lobby";
+export { StarRoom } from "./star-traders/room";
+export { StarLobby } from "./star-traders/lobby";
 export { NinetyNineRoom } from "./ninety-nine-up/room";
 export { NinetyNineLobby } from "./ninety-nine-up/lobby";
 
@@ -194,6 +197,11 @@ export default {
         } catch (e) {
           console.error("ninety-nine-up stats failed", e);
         }
+        try {
+          games["star-traders"] = await starStats(env);
+        } catch (e) {
+          console.error("star-traders stats failed", e);
+        }
         return json({ games }, 200, { ...cors, "Cache-Control": "no-store" });
       }
 
@@ -221,6 +229,8 @@ export default {
 
       const nn = await handleNinetyNine(req, path, env, cors);
       if (nn) return nn;
+      const st = await handleStar(req, path, env, cors);
+      if (st) return st;
 
       // ---- Frame-0 ----
       if (path === "/api/frame-0/quickplay" && req.method === "POST") {

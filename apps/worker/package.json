@@ -16,6 +16,7 @@
     "@cgo/beetle-craps-engine": "*",
     "@cgo/insurrection-engine": "*",
     "@cgo/quantum-cats-engine": "*",
+    "@cgo/star-traders-engine": "*",
     "@cgo/ninety-nine-up-engine": "*",
     "@pnp/engine": "*"
   },

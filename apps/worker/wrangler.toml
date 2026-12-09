@@ -85,6 +85,14 @@ class_name = "NinetyNineRoom"
 name = "NN_LOBBY"
 class_name = "NinetyNineLobby"
 
+[[durable_objects.bindings]]
+name = "STAR_ROOM"
+class_name = "StarRoom"
+
+[[durable_objects.bindings]]
+name = "STAR_LOBBY"
+class_name = "StarLobby"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room", "Lobby"]
@@ -125,3 +133,7 @@ new_sqlite_classes = ["NinetyNineRoom", "NinetyNineLobby"]
 [[migrations]]
 tag = "v10"
 new_sqlite_classes = ["QuantumRoom", "QuantumLobby"]
+
+[[migrations]]
+tag = "v11"
+new_sqlite_classes = ["StarRoom", "StarLobby"]
