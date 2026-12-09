@@ -2,7 +2,7 @@ import type { Action, ApplyResult, Deal, FlightEndReason, GameConfig, GameEvent,
 import {
   BLUE_DIE, CARDS, MAX_TURNS, MISSIONS, MISSIONS_SHOWN, MODULES, MODULE_FX, ORANGE_DIE, PIRATE_TOLL, RESERVE_ORDER, RESOURCES, SECTORS, SECTOR_CARD_COUNT,
   SECTOR_SIZE, STATION_VISITS, START_BOOSTERS, START_CANNONS, START_CREDITS, START_GOODS, START_MODULES, START_TECH, STARTING_COLONY, WIN_VP,
-  cardDef, missionDef, type ModuleId, type Resource,
+  cardDef, missionDef, type ModuleId, type PirateDamage, type Resource,
 } from "./data";
 import { clone } from "./clone";
 import { isPlayerCount } from "./playerCounts";
@@ -70,6 +70,8 @@ export function newGame(config: GameConfig): ApplyResult {
     players: [freshPlayer(0, startSeat === 0), freshPlayer(1, startSeat === 1)],
     flight: null,
     visited: [],
+    docked: 0,
+    rewardFrom: null,
     lastCombat: null,
     winner: null,
     rngState: rng.state,
@@ -122,6 +124,7 @@ function produceColony(s: GameState, seat: number, id: number | null, events: Ga
 function startTurn(s: GameState, seat: number, events: GameEvent[]) {
   s.turn = seat;
   s.visited = [];
+  s.docked = 0;
   s.flight = null;
   s.lastCombat = null;
   s.damage = null;
@@ -171,6 +174,8 @@ function revealNext(s: GameState, events: GameEvent[]) {
   if (stack.length === 0) return endFlight(s, "empty", events);
   const id = stack.pop() as number;
   f.revealed++;
+  if (f.planned[0] === id) f.planned.shift();
+  else f.planned = [];
   const c = cardDef(id);
   if (c.kind === "pirate") {
     f.pirate = id;
@@ -198,6 +203,7 @@ function canActOnCurrent(s: GameState): boolean {
   if (e.acted) return false;
   if (c.kind === "colony") return p.hangar.colony > 0;
   if (c.kind === "trade" || c.kind === "outpost") return true;
+  if (c.kind === "embassy") return p.hangar.trade > 0;
   return false;
 }
 
@@ -314,8 +320,28 @@ export function apply(state: GameState, seat: number, action: Action): ApplyResu
       const sec = action.sector;
       if (!Number.isInteger(sec) || sec < 0 || sec >= s.sectors.length) throw new RuleError("bad_sector", "bad sector");
       if (s.sectors[sec].length === 0) throw new RuleError("empty_sector", "that sector is empty");
-      s.flight = { sector: sec, path: [], revealed: 0, speed: speedBase(p) + (s.die ?? 1), actions: 0, maxActions: maxActions(p), pirate: null, locked: [] };
+      s.flight = { sector: sec, path: [], revealed: 0, speed: speedBase(p) + (s.die ?? 1), actions: 0, maxActions: maxActions(p), pirate: null, locked: [], planned: [] };
       events.push({ type: "explore", seat, sector: sec });
+      if (navigationPeek(s) > 0) s.step = "navigate";
+      else revealNext(s, events);
+      break;
+    }
+    case "navigate": {
+      need("navigate");
+      const stack = s.sectors[f!.sector];
+      const n = navigationPeek(s);
+      const peeked: number[] = [];
+      for (let i = 0; i < n; i++) peeked.push(stack[stack.length - 1 - i]);
+      const top = action.top, bottom = action.bottom;
+      const ok = Array.isArray(top) && Array.isArray(bottom) && top.length + bottom.length === n
+        && [...top, ...bottom].every((x) => peeked.includes(x)) && new Set([...top, ...bottom]).size === n;
+      if (!ok) throw new RuleError("bad_order", "place each card you looked at on top or at the bottom");
+      stack.splice(stack.length - n, n);
+      // bottom[0] goes deepest; top[0] is drawn first.
+      stack.unshift(...bottom.slice().reverse());
+      stack.push(...top.slice().reverse());
+      f!.planned = top.slice();
+      events.push({ type: "navigate", seat, top: top.length, bottom: bottom.length });
       revealNext(s, events);
       break;
     }
@@ -348,7 +374,7 @@ export function apply(state: GameState, seat: number, action: Action): ApplyResu
       const e = currentEntry(s);
       if (!e || e.card === null || e.acted) throw new RuleError("no_action", "no action possible on this card");
       const card = cardDef(e.card);
-      if ((card.kind !== "trade" && card.kind !== "outpost") || !card.station) throw new RuleError("no_station", "you cannot build a trade station here");
+      if ((card.kind !== "trade" && card.kind !== "outpost" && card.kind !== "embassy") || !card.station) throw new RuleError("no_station", "you cannot build a trade station here");
       if (p.hangar.trade < 1) throw new RuleError("no_ship", "you need a trade ship in your hangar");
       p.hangar.trade--;
       p.stations.push(card.id);
@@ -397,7 +423,10 @@ export function apply(state: GameState, seat: number, action: Action): ApplyResu
       e.missions++;
       f!.actions++;
       events.push({ type: "mission", seat, mission: id, planet: card.planet, next });
-      afterFlightStep(s, events);
+      if ((m.reward.choice ?? 0) > 0 && RESOURCES.some((r) => room(p, r) > 0)) {
+        s.step = "reward";
+        s.rewardFrom = "mission";
+      } else afterFlightStep(s, events);
       break;
     }
     case "pay": {
@@ -428,8 +457,10 @@ export function apply(state: GameState, seat: number, action: Action): ApplyResu
         p.pirates.push(pid);
         f!.path.push({ card: pid, acted: true, reserve: false, missions: 0 });
         replaceCurrent(s, events);
-        if (RESOURCES.some((r) => room(p, r) > 0)) s.step = "reward";
-        else {
+        if (RESOURCES.some((r) => room(p, r) > 0)) {
+          s.step = "reward";
+          s.rewardFrom = "pirate";
+        } else {
           s.step = "card";
           afterFlightStep(s, events);
         }
@@ -451,7 +482,8 @@ export function apply(state: GameState, seat: number, action: Action): ApplyResu
       if (!isResource(action.item)) throw new RuleError("bad_item", "choose a resource");
       if (room(p, action.item) <= 0) throw new RuleError("no_room", "no room for that resource");
       addItem(p, action.item, 1);
-      events.push({ type: "reward", seat, item: action.item });
+      events.push({ type: "reward", seat, item: action.item, source: s.rewardFrom ?? "pirate" });
+      s.rewardFrom = null;
       s.step = "card";
       afterFlightStep(s, events);
       break;
@@ -475,6 +507,25 @@ export function apply(state: GameState, seat: number, action: Action): ApplyResu
       const q = doTrade(p, cardDef(id), action.deals);
       s.visited.push(id);
       events.push({ type: "trade", seat, card: id, deals: action.deals.map((d) => ({ item: d.item, n: d.n })), credits: q.credits, station: true });
+      break;
+    }
+    case "dock": {
+      need("trade");
+      const uses = MODULE_FX.dockUses[p.modules.dock] ?? 0;
+      if (uses === 0) throw new RuleError("no_dock", "you need the Freight Bay module");
+      if (s.docked >= uses) throw new RuleError("dock_used", "you cannot buy from your opponent again this turn");
+      if (!isResource(action.item)) throw new RuleError("bad_item", "choose a resource");
+      const opp = s.players[1 - seat];
+      if (opp.res[action.item] < 1) throw new RuleError("opp_none", "your opponent has none of that");
+      if (room(p, action.item) < 1) throw new RuleError("no_room", "no room to store that");
+      const price = MODULE_FX.dockPrice;
+      if (p.credits < price) throw new RuleError("no_credits", "not enough credits");
+      p.credits -= price;
+      opp.credits += price;
+      opp.res[action.item]--;
+      p.res[action.item]++;
+      s.docked++;
+      events.push({ type: "dock", seat, from: 1 - seat, item: action.item, credits: price });
       break;
     }
     case "build": {
@@ -513,7 +564,15 @@ export function stationVisits(): number {
   return STATION_VISITS;
 }
 
-export function damageOptions(p: PlayerState | { boosters: number[]; cannons: number[]; modules: Record<ModuleId, number> }, part: "booster" | "cannon" | "module"): string[] {
+/** Cards the flyer may look at with Star Charts (0 = none). */
+export function navigationPeek(s: GameState): number {
+  const f = s.flight;
+  if (!f) return 0;
+  return Math.min(MODULE_FX.navigationPeek[s.players[s.turn].modules.navigation] ?? 0, s.sectors[f.sector].length);
+}
+
+export function damageOptions(p: PlayerState | { boosters: number[]; cannons: number[]; modules: Record<ModuleId, number> }, part: PirateDamage): string[] {
+  if (part === "none") return [];
   if (part === "module") return MODULES.filter((m) => p.modules[m] > 0);
   const arr = part === "booster" ? p.boosters : p.cannons;
   const out: string[] = [];
@@ -522,7 +581,7 @@ export function damageOptions(p: PlayerState | { boosters: number[]; cannons: nu
   return out;
 }
 
-function applyDamage(s: GameState, seat: number, part: "booster" | "cannon" | "module", target: string, events: GameEvent[]) {
+function applyDamage(s: GameState, seat: number, part: PirateDamage, target: string, events: GameEvent[]) {
   const p = s.players[seat];
   if (part === "module") {
     const m = target as ModuleId;

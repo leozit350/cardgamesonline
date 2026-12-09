@@ -8,12 +8,13 @@
 // are all scored with that model.
 //   easy:   noisy normal with random slips and a random choice of starting modules.
 //   normal: the model above, a flat guess of pirate strength.
-//   hard:   tracks which pirates can still be in a sector (public information), uses the sensor
-//           peek, saves actions for better cards it can see, and weighs ending a flight early.
+//   hard:   tracks which pirates can still be in a sector (public information), plans further
+//           ahead, saves actions for better cards it knows are coming (Star Charts), and weighs
+//           ending a flight early.
 
 import type { Action, Deal, PlayerView, SeatView } from "./types";
 import {
-  BLUE_DIE, BUILD_COSTS, CARDS, ITEMS, MODULES, PIRATE_TOLL, RESOURCES, SPECIAL_MIN, cardDef, missionDef,
+  BLUE_DIE, BUILD_COSTS, CARDS, ITEMS, MODULES, MODULE_FX, PIRATE_TOLL, RESOURCES, SPECIAL_MIN, cardDef, missionDef,
   type BuildKind, type CardDef, type Cost, type Item, type ModuleId,
 } from "./data";
 import { buildError, canPay, have, missionPayable, quoteTrade, room } from "./rules";
@@ -28,8 +29,8 @@ export interface BotOptions {
 /** Time budget hint for browsers (unused: every level is a direct evaluation). */
 export const CLIENT_BOT_BUDGET_MS = { easy: 5, normal: 5, hard: 5 } as const;
 
-const MOD_BASE: Record<ModuleId, number> = { command: 6, storage: 4, science: 4.5, production: 4, trade: 3, sensor: 2.5 };
-const LOSE_ORDER: ModuleId[] = ["sensor", "trade", "production", "science", "storage", "command"];
+const MOD_BASE: Record<ModuleId, number> = { command: 6, storage: 4, science: 4.5, production: 4, dock: 3, navigation: 3 };
+const LOSE_ORDER: ModuleId[] = ["navigation", "dock", "production", "science", "storage", "command"];
 
 interface Goal {
   key: string;
@@ -252,6 +253,7 @@ function cardValueRaw(c: Ctx, id: number): number {
       if (b && b.u > 0) v += Math.min(3, b.u * 0.5);
       return v;
     }
+    case "embassy": return s.hangar.trade > 0 ? 1 + 2 * iconValue(s.friendship + 1, c.opp.friendship) : 0.3;
     case "asteroid": return 0;
     case "pirate": {
       const base = s.cannons.reduce((a, x) => a + x, 0);
@@ -376,8 +378,14 @@ function tradeStep(c: Ctx, legal: Action[]): Action {
   // 2. Trade at a station.
   let bestT: Action | null = null, bu = c.level === "easy" ? 0.8 : 0.4;
   for (const a of legal) {
-    if (a.type !== "stationTrade") continue;
-    const u = tradeUtility(c, cardDef(a.card), a.deals) + (c.level === "easy" ? (c.rng() - 0.5) * 2 : 0);
+    let u: number;
+    if (a.type === "stationTrade") u = tradeUtility(c, cardDef(a.card), a.deals);
+    else if (a.type === "dock") {
+      // Buying from the opponent: what it is worth to us, the credits, and a little for denying them.
+      const h = s.res[a.item];
+      u = holdValue(c, a.item, h + 1) - holdValue(c, a.item, h) - MODULE_FX.dockPrice * creditWorth(c, s.credits - MODULE_FX.dockPrice) + 0.6;
+    } else continue;
+    u += c.level === "easy" ? (c.rng() - 0.5) * 2 : 0;
     if (u > bu) { bu = u; bestT = a; }
   }
   if (bestT) return bestT;
@@ -391,8 +399,8 @@ function setupChoice(c: Ctx): ModuleId[] {
     const b = m[Math.floor(c.rng() * m.length)];
     return [a, b];
   }
-  if (c.level === "hard") return ["storage", "science"];
-  return c.rng() < 0.5 ? ["command", "storage"] : ["command", "science"];
+  if (c.level === "hard") return ["storage", "production"];
+  return c.rng() < 0.5 ? ["storage", "science"] : ["command", "science"];
 }
 
 function damageChoice(c: Ctx): string {
@@ -428,6 +436,13 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
       return { type: "produce", colony: view.produceOptions[opts.indexOf(it)] };
     }
     case "explore": return { type: "explore", sector: chooseSector(c) };
+    case "navigate": {
+      const cards = view.flight?.peek ?? [];
+      const scored = cards.map((id) => ({ id, v: cardValue(c, id) + (level === "easy" ? (rng() - 0.5) * 4 : 0) }));
+      const top = scored.filter((x) => x.v > 0.5).sort((a, b) => b.v - a.v).map((x) => x.id);
+      const bottom = scored.filter((x) => x.v <= 0.5).map((x) => x.id);
+      return { type: "navigate", top, bottom };
+    }
     case "pirate": {
       if (me.credits < PIRATE_TOLL) return { type: "fight" };
       const o = fightOdds(c);

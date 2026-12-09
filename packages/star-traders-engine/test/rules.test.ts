@@ -49,18 +49,18 @@ describe("setup", () => {
     let s = newGame({ numPlayers: 2, seed: 2, startSeat: 0 }).state;
     expect(() => apply(s, 0, { type: "chooseModules", modules: ["storage", "storage"] })).toThrow(RuleError);
     expect(() => apply(s, 0, { type: "chooseModules", modules: ["storage"] })).toThrow(RuleError);
-    s = act(s, { type: "chooseModules", modules: ["science", "trade"] });
+    s = act(s, { type: "chooseModules", modules: ["science", "dock"] });
     expect(s.turn).toBe(1);
     const v1 = viewFor(s, 1);
     expect(v1.seats[0].modulesHidden).toBe(true);
     expect(Object.values(v1.seats[0].modules).every((x) => x === 0)).toBe(true);
     expect(viewFor(s, 0).seats[0].modules.science).toBe(1);
-    const r = apply(s, 1, { type: "chooseModules", modules: ["command", "sensor"] });
+    const r = apply(s, 1, { type: "chooseModules", modules: ["command", "navigation"] });
     s = r.state;
     expect(s.phase).toBe("play");
     expect(r.events.some((e) => e.type === "modulesRevealed")).toBe(true);
     expect(r.events.some((e) => e.type === "turnStart" && e.seat === 0)).toBe(true);
-    expect(viewFor(s, 1).seats[0].modules.trade).toBe(1);
+    expect(viewFor(s, 1).seats[0].modules.dock).toBe(1);
   });
 });
 
@@ -77,26 +77,34 @@ describe("hidden information", () => {
   });
 
   it("hides a waiting pirate from the flyer but shows it to the opponent", () => {
-    let s = stackTop(ready(4, 0), 2, [30]);
+    let s = stackTop(ready(4, 0), 2, [28]);
     s = act(s, { type: "explore", sector: 2 });
     expect(s.step).toBe("pirate");
     expect(viewFor(s, 0).flight!.piratePending).toBe(true);
     expect(viewFor(s, 0).flight!.pirate).toBeNull();
     expect(viewFor(s, null).flight!.pirate).toBeNull();
-    expect(viewFor(s, 1).flight!.pirate).toBe(30);
+    expect(viewFor(s, 1).flight!.pirate).toBe(28);
   });
 
-  it("sensor shows the next cards to the flyer only", () => {
-    let s = edit(stackTop(ready(4, 0), 1, [27, 0, 15]), (x) => { x.players[0].modules.sensor = 2; x.players[0].boosters = [2, 2, 2]; });
+  it("Star Charts shows the top cards to the flyer only, who orders them", () => {
+    let s = edit(stackTop(ready(4, 0), 1, [41, 4, 30]), (x) => { x.players[0].modules.navigation = 2; x.players[0].boosters = [2, 2, 2]; });
     s = act(s, { type: "explore", sector: 1 });
-    expect(viewFor(s, 0).flight!.peek).toEqual([0, 15]);
+    expect(s.step).toBe("navigate");
+    expect(viewFor(s, 0).flight!.peek).toEqual([41, 4, 30]);
+    expect(viewFor(s, 1).flight!.peek).toEqual([]);
+    expect(() => act(s, { type: "navigate", top: [30], bottom: [41] })).toThrow(RuleError);
+    expect(() => act(s, { type: "navigate", top: [30, 4, 99], bottom: [] })).toThrow(RuleError);
+    s = act(s, { type: "navigate", top: [30, 4], bottom: [41] });
+    expect(s.flight!.path[0].card).toBe(30);
+    expect(s.sectors[1][0]).toBe(41);
+    expect(viewFor(s, 0).flight!.peek).toEqual([4]);
     expect(viewFor(s, 1).flight!.peek).toEqual([]);
   });
 });
 
 describe("flight", () => {
   it("reveals cards up to the flight speed, then returns them shuffled with the sector", () => {
-    let s = edit(stackTop(ready(6, 0), 0, [27, 28, 29, 23, 24, 25]), (x) => { x.die = 1; });
+    let s = edit(stackTop(ready(6, 0), 0, [41, 42, 48, 22, 23, 24]), (x) => { x.die = 1; x.missions = []; });
     const speed = s.players[0].boosters.reduce((a, b) => a + b, 0) + 1;
     s = act(s, { type: "explore", sector: 0 });
     for (let i = 1; i < speed; i++) s = act(s, { type: "next" });
@@ -108,7 +116,7 @@ describe("flight", () => {
   });
 
   it("ends after the action limit", () => {
-    let s = edit(stackTop(ready(7, 0, ["storage", "trade"]), 0, [0, 1, 2, 3]), (x) => { x.players[0].boosters = [2, 2, 2]; x.players[0].credits = 50; });
+    let s = edit(stackTop(ready(7, 0, ["storage", "dock"]), 0, [4, 5, 6, 7]), (x) => { x.players[0].boosters = [2, 2, 2]; x.players[0].credits = 50; });
     s = act(s, { type: "explore", sector: 0 });
     s = act(s, { type: "trade", deals: [{ item: "ore", n: 1 }] });
     expect(s.step).toBe("card");
@@ -120,12 +128,12 @@ describe("flight", () => {
   });
 
   it("founds a colony and refills the path from the reserve", () => {
-    let s = stackTop(ready(8, 0), 3, [15, 27]);
+    let s = stackTop(ready(8, 0), 3, [30, 41]);
     const topReserve = s.reserve[s.reserve.length - 1];
     s = act(s, { type: "explore", sector: 3 });
     const r = apply(s, 0, { type: "colonize" });
     s = r.state;
-    expect(s.players[0].colonies).toContain(15);
+    expect(s.players[0].colonies).toContain(30);
     expect(s.players[0].hangar.colony).toBe(0);
     expect(s.flight!.path[0]).toMatchObject({ card: topReserve, acted: true, reserve: true });
     expect(vpAll(s.players).vp[0]).toBe(2);
@@ -137,47 +145,52 @@ describe("flight", () => {
   });
 
   it("builds a trade station worth one friendship", () => {
-    let s = stackTop(ready(9, 0), 0, [11, 27]);
+    let s = stackTop(ready(9, 0), 0, [50, 41]);
     s = act(s, { type: "explore", sector: 0 });
     s = act(s, { type: "station" });
-    expect(s.players[0].stations).toEqual([11]);
+    expect(s.players[0].stations).toEqual([50]);
     expect(viewFor(s, 0).seats[0].friendship).toBe(1);
     expect(s.players[0].hangar.trade).toBe(0);
   });
 
   it("completes a mission at its target planet and locks a new mission for the same planet", () => {
-    let s = stackTop(ready(10, 0), 0, [23, 27]);
+    let s = stackTop(ready(10, 0), 0, [22, 41]);
     s = edit(s, (x) => {
-      x.missions = [1, 5, 9];
-      x.missionDeck = [6, 2]; // 2 is drawn next: same planet (0) as mission 1
-      x.players[0].res.food = 2;
+      x.missions = [12, 1, 3];
+      x.missionDeck = [6, 8]; // 8 is drawn next: same planet (0) as mission 12
+      x.players[0].res.carbon = 2;
+      x.players[0].credits = 20;
     });
     s = act(s, { type: "explore", sector: 0 });
-    const cr = s.players[0].credits;
-    s = act(s, { type: "mission", mission: 1 });
-    expect(s.players[0].missions).toEqual([1]);
-    expect(s.players[0].credits).toBe(cr + 4);
-    expect(s.players[0].res.food).toBe(0);
-    expect(s.missions).toEqual([5, 9, 2]);
-    expect(s.flight!.locked).toEqual([2]);
-    s = edit(s, (x) => { x.players[0].res.ore = 1; x.players[0].res.carbon = 1; });
-    expect(() => act(s, { type: "mission", mission: 2 })).toThrow(/just revealed/);
-    expect(() => act(s, { type: "mission", mission: 5 })).toThrow(/another planet/);
+    s = act(s, { type: "mission", mission: 12 });
+    expect(s.players[0].missions).toEqual([12]);
+    expect(s.players[0].credits).toBe(18);
+    expect(s.players[0].res.carbon).toBe(0);
+    expect(viewFor(s, 0).seats[0].friendship).toBe(1);
+    // reward: one resource of your choice
+    expect(s.step).toBe("reward");
+    s = act(s, { type: "reward", item: "ore" });
+    expect(s.players[0].res.ore).toBe(1);
+    expect(s.missions).toEqual([1, 3, 8]);
+    expect(s.flight!.locked).toEqual([8]);
+    expect(() => act(s, { type: "mission", mission: 8 })).toThrow(/just revealed/);
+    s = edit(s, (x) => { x.players[0].res.carbon = 1; });
+    expect(() => act(s, { type: "mission", mission: 1 })).toThrow(/another planet/);
   });
 
   it("lets you pay a pirate or fight it", () => {
-    const base = stackTop(ready(11, 0), 0, [30, 27, 28]);
+    const base = stackTop(ready(11, 0), 0, [28, 41, 42]);
     let s = act(base, { type: "explore", sector: 0 });
     const cr = s.players[0].credits;
     s = act(s, { type: "pay" });
     expect(s.players[0].credits).toBe(cr - PIRATE_TOLL);
     expect(s.step).toBe("card");
-    expect(s.flight!.path[0]).toMatchObject({ card: 30, acted: true });
-    // A strong ship always wins against a 1-cannon pirate: reward + fame, card replaced from the reserve.
-    let t = edit(act(base, { type: "explore", sector: 0 }), (x) => { x.players[0].cannons = [2, 2, 2]; });
+    expect(s.flight!.path[0]).toMatchObject({ card: 28, acted: true });
+    // A (test-only) huge ship always wins against a 2-cannon pirate: reward + fame, card replaced from the reserve.
+    let t = edit(act(base, { type: "explore", sector: 0 }), (x) => { x.players[0].cannons = [2, 2, 2, 2]; });
     t = act(t, { type: "fight" });
     expect(t.lastCombat!.win).toBe(true);
-    expect(t.players[0].pirates).toEqual([30]);
+    expect(t.players[0].pirates).toEqual([28]);
     expect(t.step).toBe("reward");
     expect(() => act(t, { type: "next" })).toThrow(RuleError);
     t = act(t, { type: "reward", item: "fuel" });
@@ -189,7 +202,7 @@ describe("flight", () => {
   it("losing to a pirate ends the flight and destroys a part (choice when it matters)", () => {
     let lost: GameState | null = null;
     for (let r = 1; r < 200 && !lost; r++) {
-      let s = edit(stackTop(ready(12, 0), 0, [35, 27]), (x) => { x.players[0].cannons = []; x.players[0].modules.science = 1; });
+      let s = edit(stackTop(ready(12, 0), 0, [57, 41]), (x) => { x.players[0].cannons = []; x.players[0].modules.science = 1; });
       s = act(s, { type: "explore", sector: 0 });
       s = edit(s, (x) => { x.rngState = r * 7777; });
       s = act(s, { type: "fight" });
@@ -202,43 +215,42 @@ describe("flight", () => {
     s = act(s, { type: "damage", target: "science" });
     expect(s.players[0].modules.science).toBe(0);
     expect(s.step).toBe("trade");
-    expect(s.sectors[0]).toContain(35);
+    expect(s.sectors[0]).toContain(57);
   });
 });
 
 describe("trading", () => {
   it("respects prices, storage and outpost limits", () => {
     const s = ready(13, 0).players[0];
-    const ore = CARDS[0];
+    const ore = CARDS[7]; // ore, 3 credits both ways
     expect(quoteTrade(s, ore, [{ item: "ore", n: 2 }]).credits).toBe(-6);
     expect(() => quoteTrade(s, ore, [{ item: "ore", n: 4 }])).toThrow(/room/);
     expect(() => quoteTrade(s, ore, [{ item: "fuel", n: 1 }])).toThrow(RuleError);
     expect(() => quoteTrade(s, ore, [{ item: "ore", n: -1 }])).toThrow(/have/);
-    const sell2 = CARDS[11]; // sell any resource for 3, twice
+    const sell2 = CARDS[50]; // sell any resource for 3, twice
     const rich = { ...s, res: { ore: 2, fuel: 2, carbon: 2, food: 2, goods: 2 } };
     expect(quoteTrade(rich, sell2, [{ item: "ore", n: -1 }, { item: "food", n: -1 }]).credits).toBe(6);
     expect(() => quoteTrade(rich, sell2, [{ item: "ore", n: -3 }])).toThrow(/only 2/);
     expect(() => quoteTrade(rich, sell2, [{ item: "ore", n: 1 }])).toThrow(/cannot buy/);
     expect(() => quoteTrade(rich, sell2, [{ item: "tech", n: -1 }])).toThrow(RuleError);
-    // Trade module: +1 per unit sold (level 1), and 1 less per unit bought (level 2).
-    const t1 = { ...rich, modules: { ...rich.modules, trade: 1 } };
-    expect(quoteTrade(t1, sell2, [{ item: "ore", n: -2 }]).credits).toBe(8);
-    const t2 = { ...rich, credits: 10, res: { ...rich.res, ore: 0 }, modules: { ...rich.modules, trade: 2 } };
-    expect(quoteTrade(t2, ore, [{ item: "ore", n: 2 }]).credits).toBe(-4);
+    expect(quoteTrade(rich, ore, [{ item: "ore", n: -2 }]).credits).toBe(6);
+    const buyAny = CARDS[26]; // buy one resource of your choice for 3
+    expect(quoteTrade(s, buyAny, [{ item: "fuel", n: 1 }]).credits).toBe(-3);
+    expect(() => quoteTrade(s, buyAny, [{ item: "fuel", n: 2 }])).toThrow(/only 1/);
   });
 
   it("visits at most two of your trade stations per turn, each once", () => {
-    let s = edit(ready(14, 0), (x) => { x.players[0].stations = [0, 2, 4]; x.players[0].credits = 30; });
+    let s = edit(ready(14, 0), (x) => { x.players[0].stations = [0, 4, 8]; x.players[0].credits = 30; });
     s = act(s, { type: "explore", sector: 0 });
     while (s.step !== "trade") s = act(s, s.step === "pirate" ? { type: "pay" } : s.step === "reward" ? { type: "reward", item: "ore" } : s.step === "damage" ? { type: "damage", target: s.damage!.options[0] } : { type: "endFlight" });
     s = edit(s, (x) => { x.players[0].res = { ore: 0, fuel: 0, carbon: 0, food: 0, goods: 0 }; });
-    s = act(s, { type: "stationTrade", card: 0, deals: [{ item: "ore", n: 1 }] });
-    expect(() => act(s, { type: "stationTrade", card: 0, deals: [{ item: "ore", n: 1 }] })).toThrow(/already/);
-    expect(() => act(s, { type: "stationTrade", card: 9, deals: [{ item: "goods", n: -1 }] })).toThrow(/not one of your/);
-    s = act(s, { type: "stationTrade", card: 2, deals: [{ item: "fuel", n: 2 }] });
-    expect(() => act(s, { type: "stationTrade", card: 4, deals: [{ item: "carbon", n: 1 }] })).toThrow(/two trade stations/);
-    expect(s.players[0].res.ore).toBe(1);
-    expect(s.players[0].res.fuel).toBe(2);
+    s = act(s, { type: "stationTrade", card: 0, deals: [{ item: "food", n: 1 }] });
+    expect(() => act(s, { type: "stationTrade", card: 0, deals: [{ item: "food", n: 1 }] })).toThrow(/already/);
+    expect(() => act(s, { type: "stationTrade", card: 9, deals: [{ item: "carbon", n: 1 }] })).toThrow(/not one of your/);
+    s = act(s, { type: "stationTrade", card: 4, deals: [{ item: "ore", n: 2 }] });
+    expect(() => act(s, { type: "stationTrade", card: 8, deals: [{ item: "carbon", n: 1 }] })).toThrow(/two trade stations/);
+    expect(s.players[0].res.food).toBe(1);
+    expect(s.players[0].res.ore).toBe(2);
   });
 });
 
@@ -262,7 +274,19 @@ describe("building", () => {
     expect(s.players[0].tech).toBe(3);
     s = act(s, { type: "build", what: "module", module: "science" });
     expect(s.players[0].modules.science).toBe(1);
-    expect(() => act(s, { type: "build", what: "moduleUp", module: "trade" })).toThrow(/level 1/);
+    expect(() => act(s, { type: "build", what: "moduleUp", module: "dock" })).toThrow(/level 1/);
+  });
+
+  it("Freight Bay buys resources from the opponent, once per turn at level 1", () => {
+    let s = edit(inTrade(20), (x) => { x.players[0].modules.dock = 1; x.players[0].res.ore = 0; x.players[1].res.ore = 1; x.players[0].credits = 10; x.players[1].credits = 0; });
+    expect(() => act(s, { type: "dock", item: "fuel" })).toThrow(/none/);
+    s = act(s, { type: "dock", item: "ore" });
+    expect(s.players[0].res.ore).toBe(1);
+    expect(s.players[1].res.ore).toBe(0);
+    expect(s.players[0].credits).toBe(7);
+    expect(s.players[1].credits).toBe(3);
+    s = edit(s, (x) => { x.players[1].res.food = 2; });
+    expect(() => act(s, { type: "dock", item: "food" })).toThrow(/again/);
   });
 
   it("has only one level 2 of each module, worth 1 VP", () => {
@@ -278,7 +302,7 @@ describe("building", () => {
 
   it("wins at once on reaching 10 VP during your turn", () => {
     let s = inTrade(17);
-    s = edit(s, (x) => { x.players[0].colonies.push(15, 16, 17, 18, 19, 20, 21); x.players[0].modules.science = 1; });
+    s = edit(s, (x) => { x.players[0].colonies.push(30, 31, 32, 33, 34, 35, 44); x.players[0].modules.science = 1; });
     expect(vpAll(s.players).vp[0]).toBe(WIN_VP - 1);
     const r = apply(s, 0, { type: "build", what: "moduleUp", module: "command" });
     expect(r.state.phase).toBe("gameOver");
@@ -293,11 +317,11 @@ describe("special cards", () => {
     const s = ready(18, 0);
     const a = edit(s, (x) => { x.players[0].stations = [0, 2, 4]; });
     expect(viewFor(a, 0).friendHolder).toBe(0);
-    const b = edit(a, (x) => { x.players[1].stations = [6, 8, 9]; });
+    const b = edit(a, (x) => { x.players[1].stations = [6, 8, 12]; });
     expect(viewFor(b, 0).friendHolder).toBeNull();
-    const c = edit(s, (x) => { x.players[1].pirates = [34, 35]; x.players[1].missions = [5]; });
+    const c = edit(s, (x) => { x.players[1].pirates = [55, 58]; x.players[1].missions = [13]; });
     expect(viewFor(c, 0).heroHolder).toBe(1);
-    expect(viewFor(c, 0).seats[1].fame).toBe(2 + 2 + (missionDef(5).reward.fame ?? 0));
+    expect(viewFor(c, 0).seats[1].fame).toBe(2 + 3 + (missionDef(13).reward.fame ?? 0));
   });
 });
 

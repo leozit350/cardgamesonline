@@ -3,8 +3,8 @@ export * from "./protocol";
 export * from "./botDelay";
 export * from "./playerCounts";
 export * from "./data";
-export { newGame, apply, isLegal, autoColony, damageOptions, stationVisits } from "./game";
-export { legalActions, legalFromView, tradeOptions, modulePairs } from "./actions";
+export { newGame, apply, isLegal, autoColony, damageOptions, stationVisits, navigationPeek } from "./game";
+export { legalActions, legalFromView, tradeOptions, modulePairs, arrangements, dockOptions } from "./actions";
 export {
   RuleError, capOf, capFor, have, room, speedBase, cannonBase, maxActions, friendshipOf, fameOf, holderOf, baseVp, vpAll,
   canPay, shortfall, buildError, prices, tradeItems, tradeLimit, quoteTrade, missionPayable, isItem, isResource, isModule,

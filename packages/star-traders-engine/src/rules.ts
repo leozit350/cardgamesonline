@@ -50,7 +50,11 @@ export function maxActions(s: Ship): number {
 }
 
 export function friendshipOf(s: Ship): number {
-  let f = s.stations.length * STATION_FRIENDSHIP;
+  let f = 0;
+  for (const id of s.stations) {
+    const c = cardDef(id);
+    f += c.kind === "embassy" ? c.friendship : STATION_FRIENDSHIP;
+  }
   for (const m of s.missions) f += missionDef(m).reward.friendship ?? 0;
   return f;
 }
@@ -188,11 +192,8 @@ export interface TradeQuote {
   units: number;
 }
 
-/** Unit prices at a card, after the Trade module. null = not offered. */
-export function prices(s: Ship, card: CardDef, item: Item): { buy: number | null; sell: number | null } {
-  const lv = s.modules.trade;
-  const bonus = MODULE_FX.tradeSellBonus[lv] ?? 0;
-  const disc = MODULE_FX.tradeBuyDiscount[lv] ?? 0;
+/** Unit prices at a card. null = not offered. */
+export function prices(_s: Ship, card: CardDef, item: Item): { buy: number | null; sell: number | null } {
   let buy: number | null = null, sell: number | null = null;
   if (card.kind === "trade") {
     if (card.item !== item) return { buy: null, sell: null };
@@ -204,7 +205,7 @@ export function prices(s: Ship, card: CardDef, item: Item): { buy: number | null
     buy = card.mode === "sell" ? null : card.price;
     sell = card.mode === "buy" ? null : card.price;
   } else return { buy: null, sell: null };
-  return { buy: buy === null ? null : Math.max(1, buy - disc), sell: sell === null ? null : sell + bonus };
+  return { buy, sell };
 }
 
 /** Items you can trade at this card. */

@@ -1,6 +1,6 @@
 // Legal-action enumeration from a PlayerView (so bots, tests and the UI share one source).
 import type { Action, Deal, GameState, PlayerView, Ship } from "./types";
-import { BUILD_COSTS, MODULES, PIRATE_TOLL, RESOURCES, START_MODULES, cardDef, missionDef, type BuildKind, type CardDef, type ModuleId } from "./data";
+import { BUILD_COSTS, MODULES, MODULE_FX, PIRATE_TOLL, RESOURCES, START_MODULES, cardDef, missionDef, type BuildKind, type CardDef, type ModuleId } from "./data";
 import { RuleError, buildError, have, missionPayable, prices, quoteTrade, room, tradeItems, tradeLimit } from "./rules";
 import { stationVisits } from "./game";
 import { viewFor } from "./view";
@@ -61,6 +61,33 @@ function buildOptions(v: PlayerView, seat: number): Action[] {
   return out;
 }
 
+function perms(a: number[]): number[][] {
+  if (a.length <= 1) return [a.slice()];
+  const out: number[][] = [];
+  a.forEach((x, i) => { for (const p of perms([...a.slice(0, i), ...a.slice(i + 1)])) out.push([x, ...p]); });
+  return out;
+}
+
+/** Every way to put the looked-at cards on top / at the bottom (each list in order). */
+export function arrangements(cards: number[]): [number[], number[]][] {
+  const out: [number[], number[]][] = [];
+  for (let mask = 0; mask < 1 << cards.length; mask++) {
+    const top = cards.filter((_, i) => mask & (1 << i));
+    const bottom = cards.filter((_, i) => !(mask & (1 << i)));
+    for (const t of perms(top)) for (const b of perms(bottom)) out.push([t, b]);
+  }
+  return out;
+}
+
+/** Freight Bay purchases from the opponent. */
+export function dockOptions(v: PlayerView, seat: number): Action[] {
+  const s = v.seats[seat];
+  const opp = v.seats[1 - seat];
+  const uses = MODULE_FX.dockUses[s.modules.dock] ?? 0;
+  if (v.docked >= uses || s.credits < MODULE_FX.dockPrice) return [];
+  return RESOURCES.filter((r) => opp.res[r] > 0 && room(s, r) > 0).map((item) => ({ type: "dock", item }));
+}
+
 /** Module pairs for the setup choice. */
 export function modulePairs(): ModuleId[][] {
   const out: ModuleId[][] = [];
@@ -85,6 +112,9 @@ export function legalFromView(v: PlayerView): Action[] {
     case "explore":
       v.sectors.forEach((sec, i) => { if (sec.size > 0) out.push({ type: "explore", sector: i }); });
       break;
+    case "navigate":
+      for (const [top, bottom] of arrangements(v.flight?.peek ?? [])) out.push({ type: "navigate", top, bottom });
+      break;
     case "pirate":
       if (s.credits >= PIRATE_TOLL) out.push({ type: "pay" });
       out.push({ type: "fight" });
@@ -101,7 +131,7 @@ export function legalFromView(v: PlayerView): Action[] {
       if (e && e.card !== null && !e.acted) {
         const c = cardDef(e.card);
         if (c.kind === "colony" && s.hangar.colony > 0) out.push({ type: "colonize" });
-        if ((c.kind === "trade" || c.kind === "outpost") && c.station && s.hangar.trade > 0) out.push({ type: "station" });
+        if ((c.kind === "trade" || c.kind === "outpost" || c.kind === "embassy") && c.station && s.hangar.trade > 0) out.push({ type: "station" });
         if (c.kind === "trade" || c.kind === "outpost") for (const deals of tradeOptions(s, c)) out.push({ type: "trade", deals });
         if (c.kind === "target") {
           for (const m of v.missions) if (missionDef(m).planet === c.planet && !f.locked.includes(m) && missionPayable(s, m)) out.push({ type: "mission", mission: m });
@@ -119,6 +149,7 @@ export function legalFromView(v: PlayerView): Action[] {
         }
       }
       out.push(...buildOptions(v, seat));
+      out.push(...dockOptions(v, seat));
       out.push({ type: "endTurn" });
       break;
     }

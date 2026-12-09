@@ -6,10 +6,11 @@ export type Phase = "setup" | "play" | "gameOver";
 /**
  * What the seat on the clock has to do.
  * setup: choose starting modules; produce: pick which colony produces; explore: pick a sector;
+ * navigate: (Star Charts) order the top cards of the chosen sector;
  * card: act on the revealed card, go on, or end the flight; pirate: pay or fight; reward: pick a
- * resource after beating a pirate; damage: pick what a pirate destroys; trade: Trade and Build phase.
+ * resource (after beating a pirate or for a mission reward); damage: pick what a pirate destroys; trade: Trade and Build phase.
  */
-export type Step = "setup" | "produce" | "explore" | "card" | "pirate" | "reward" | "damage" | "trade" | "over";
+export type Step = "setup" | "produce" | "explore" | "navigate" | "card" | "pirate" | "reward" | "damage" | "trade" | "over";
 
 export interface GameConfig {
   numPlayers: PlayerCount;
@@ -64,6 +65,8 @@ export interface Flight {
   pirate: number | null;
   /** Missions that cannot be completed during this flight (just revealed for the same planet). */
   locked: number[];
+  /** Star Charts: cards the flyer put on top, still waiting to be drawn (flyer knowledge), next first. */
+  planned: number[];
 }
 
 export interface Combat {
@@ -109,6 +112,10 @@ export interface GameState {
   flight: Flight | null;
   /** Trade stations visited in this Trade and Build phase. */
   visited: number[];
+  /** Resources bought from the opponent with the Freight Bay this Trade and Build phase. */
+  docked: number;
+  /** Why the "reward" step is open. */
+  rewardFrom: "pirate" | "mission" | null;
   lastCombat: Combat | null;
   winner: number | null;
   rngState: number;
@@ -122,6 +129,8 @@ export type Action =
   | { type: "chooseModules"; modules: ModuleId[] }
   | { type: "produce"; colony: number }
   | { type: "explore"; sector: number }
+  | { type: "navigate"; top: number[]; bottom: number[] }
+  | { type: "dock"; item: Resource }
   | { type: "trade"; deals: Deal[] }
   | { type: "station" }
   | { type: "colonize" }
@@ -146,11 +155,13 @@ export type GameEvent =
   | { type: "turnStart"; seat: number; die: number; speed: number; maxActions: number; turnNo: number }
   | { type: "produce"; seat: number; item: Item; source: "colony" | "production" | "science"; colony?: number; lost?: boolean }
   | { type: "explore"; seat: number; sector: number }
+  | { type: "navigate"; seat: number; top: number; bottom: number }
+  | { type: "dock"; seat: number; from: number; item: Resource; credits: number }
   | { type: "reveal"; seat: number; card: number; index: number }
   | { type: "pirateAppears"; seat: number; index: number }
   | { type: "pay"; seat: number; pirate: number; credits: number }
   | { type: "combat"; seat: number; pirate: number; myBase: number; myRoll: number; pirateRoll: number; win: boolean }
-  | { type: "reward"; seat: number; item: Resource }
+  | { type: "reward"; seat: number; item: Resource; source: "pirate" | "mission" }
   | { type: "damage"; seat: number; part: PirateDamage; target: string }
   | { type: "replace"; seat: number; index: number; card: number | null }
   | { type: "trade"; seat: number; card: number; deals: Deal[]; credits: number; station: boolean }
@@ -197,7 +208,7 @@ export interface FlightView {
   /** The waiting pirate's card id, only for the opponent (and the flyer if their sensor saw it). */
   pirate: number | null;
   locked: number[];
-  /** Sensor module: the next cards of the sector (flyer only), next first. */
+  /** Star Charts, flyer only: in step "navigate" the top cards to arrange; later the cards they put on top that are still to come. Next first. */
   peek: number[];
   /** Cards still in the sector stack. */
   left: number;
@@ -222,6 +233,7 @@ export interface PlayerView {
   seats: SeatView[];
   flight: FlightView | null;
   visited: number[];
+  docked: number;
   lastCombat: Combat | null;
   friendHolder: number | null;
   heroHolder: number | null;

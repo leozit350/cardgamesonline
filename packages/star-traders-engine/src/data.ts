@@ -1,15 +1,12 @@
 // ============================================================================================
 // Star Traders: ALL card and component data lives in this one file.
 //
-// PLACEHOLDER DATA. The real lists (the 64 sector cards, missions 1-15, the two starting
-// colonies, the blue die faces and the module effects) are not known yet. Everything below is
-// an invented, roughly balanced set that follows the structure of the rulebook:
-//   - 36 cards without a symbol form the 4 starting sectors (9 cards each),
-//   - 28 reserve cards in stacks I-IV (7 each, I on top of the reserve deck),
-//   - 15 missions for 4 target planets, 2 starting colonies, 6 module types.
-// To use real data, edit the tables in this file only (keep the ids contiguous: sector cards
+// The numbers follow the original components (sector cards, reserve stacks I-IV, missions 1-15,
+// starting colonies, module effects), recovered from photos of the cards and the overview
+// sheet. Names of planets, factions, modules and the currency are our own. Values that are
+// still assumptions are marked ASSUMPTION (see also docs/DESIGN.md).
+// To change data, edit the tables in this file only (keep the ids contiguous: sector cards
 // 0..63, starting colonies right after them). The rules code reads nothing else.
-// Names and art are original; none of the original game's names are used.
 // ============================================================================================
 
 /** Resources stored in the cargo bays (tech is kept in the lab and is not a resource). */
@@ -84,7 +81,7 @@ export const BUILD_NAMES: Record<BuildKind, string> = {
 };
 
 // ---------------------------------------------------------------- modules
-export const MODULES = ["storage", "command", "science", "production", "trade", "sensor"] as const;
+export const MODULES = ["command", "storage", "science", "production", "dock", "navigation"] as const;
 export type ModuleId = (typeof MODULES)[number];
 
 export interface ModuleDef {
@@ -92,38 +89,36 @@ export interface ModuleDef {
   name: string;
   /** Effect text per level (index 1 and 2). */
   text: [string, string, string];
-  /** true when the effect is known from the rulebook, false for invented modules / numbers. */
-  known: boolean;
 }
 
 /** Module effect numbers, index = level (0 = not built). */
 export const MODULE_FX = {
-  /** Storage: cargo bay capacity per resource. Known from the rulebook. */
-  storageCap: [2, 3, 4],
-  /** Command: flight actions per turn. Known from the rulebook. */
+  /** Command: flight actions per turn. */
   actions: [2, 3, 4],
-  /** Science: orange die results that give 1 tech. L2 (2 or 3) is from the rulebook example; L1 = 3 is an ASSUMPTION. */
-  scienceDice: [[], [3], [2, 3]] as number[][],
-  /** Production: orange die results that give 1 trade good. ASSUMPTION (real numbers unknown). */
-  productionDice: [[], [1], [1, 2]] as number[][],
-  /** Trade (INVENTED module): credits added to every unit you sell, credits off every unit you buy (min price 1). */
-  tradeSellBonus: [0, 1, 1],
-  tradeBuyDiscount: [0, 0, 1],
-  /** Sensor (INVENTED module): upcoming cards of the sector you may look at during your flight. */
-  sensorPeek: [0, 1, 2],
+  /** Storage: cargo bay capacity per resource. */
+  storageCap: [2, 3, 4],
+  /** Science: orange die results (anyone's roll) that give 1 tech. */
+  scienceDice: [[], [2], [2, 3]] as number[][],
+  /** Production: orange die results (anyone's roll) that give 1 trade good. */
+  productionDice: [[], [3], [2, 3]] as number[][],
+  /** Loading dock: resources you may buy from the opponent per Trade and Build phase, and the price each. */
+  dockUses: [0, 1, 2],
+  dockPrice: 3,
+  /** Navigation: cards of the chosen sector you may look at and put on top / bottom before the flight. */
+  navigationPeek: [0, 2, 3],
 } as const;
 
 export const MODULE_DEFS: Record<ModuleId, ModuleDef> = {
-  storage: { id: "storage", name: "Cargo Hold", known: true, text: ["", "Store 3 of each resource.", "Store 4 of each resource."] },
-  command: { id: "command", name: "Bridge", known: true, text: ["", "3 actions per flight.", "4 actions per flight."] },
-  science: { id: "science", name: "Lab Wing", known: false, text: ["", "Gain 1 tech on a 3.", "Gain 1 tech on a 2 or 3."] },
-  production: { id: "production", name: "Fabricator", known: false, text: ["", "Gain 1 trade good on a 1.", "Gain 1 trade good on a 1 or 2."] },
-  trade: { id: "trade", name: "Trade Office", known: false, text: ["", "Sell every unit for +1 credit.", "Sell for +1 and buy for 1 less."] },
-  sensor: { id: "sensor", name: "Sensor Array", known: false, text: ["", "See the next card of your flight.", "See the next two cards of your flight."] },
+  command: { id: "command", name: "Bridge", text: ["", "Up to 3 actions per flight.", "Up to 4 actions per flight."] },
+  storage: { id: "storage", name: "Cargo Hold", text: ["", "Store up to 3 of each resource.", "Store up to 4 of each resource."] },
+  science: { id: "science", name: "Lab Wing", text: ["", "Any roll of 2: gain 1 tech.", "Any roll of 2 or 3: gain 1 tech."] },
+  production: { id: "production", name: "Fabricator", text: ["", "Any roll of 3: gain 1 trade good.", "Any roll of 2 or 3: gain 1 trade good."] },
+  dock: { id: "dock", name: "Freight Bay", text: ["", "Once per Trade phase, buy 1 resource from your opponent for 3 credits.", "Twice per Trade phase, buy 1 resource from your opponent for 3 credits."] },
+  navigation: { id: "navigation", name: "Star Charts", text: ["", "Before your flight, look at the top 2 cards of the sector and put them on top or bottom in any order.", "Same with the top 3 cards."] },
 };
 
 // ---------------------------------------------------------------- factions, planets
-/** Four alien factions (cosmetic: shown on trade cards). */
+/** Four alien factions (cosmetic: shown on trade cards and outposts). */
 export const FACTIONS = {
   lumen: { name: "Lumen Scholars", blurb: "pay well for tech from your home" },
   verdani: { name: "Verdani", blurb: "share their fertile worlds with settlers" },
@@ -137,105 +132,113 @@ export const TARGET_PLANETS = ["Halcyon", "Vesper", "Ondra", "Kethis"] as const;
 
 // ---------------------------------------------------------------- sector cards
 export type StackId = "start" | "I" | "II" | "III" | "IV" | "home";
-export type PirateDamage = "booster" | "cannon" | "module";
+export type PirateDamage = "none" | "booster" | "cannon" | "module";
 
 interface CardBase { id: number; stack: StackId; name: string }
 /** Trade planet: buy and/or sell the item shown, as many units as you can store / afford / hold. */
 export interface TradeCard extends CardBase { kind: "trade"; faction: FactionId; item: Item; buy: number | null; sell: number | null; station: boolean }
 /** Outpost: trade a limited number of units (times), of one item or any resource ("any"). */
 export interface OutpostCard extends CardBase { kind: "outpost"; faction: FactionId; item: Item | "any"; price: number; mode: "both" | "buy" | "sell"; times: number; station: boolean }
+/** Embassy planet: no trade, but a trade station here shows `friendship` icons. */
+export interface EmbassyCard extends CardBase { kind: "embassy"; faction: FactionId; station: true; friendship: number }
 /** Colony planet: produces `resource` when the orange die shows `die`. */
 export interface ColonyCard extends CardBase { kind: "colony"; resource: Resource; die: number; vp: number }
 /** Target planet of missions. */
 export interface TargetCard extends CardBase { kind: "target"; planet: number }
 export interface AsteroidCard extends CardBase { kind: "asteroid" }
+/** Pirate: cannons, fame for beating it, what it destroys when it wins ("none": the flight just ends). */
 export interface PirateCard extends CardBase { kind: "pirate"; cannons: number; fame: number; damage: PirateDamage }
-export type CardDef = TradeCard | OutpostCard | ColonyCard | TargetCard | AsteroidCard | PirateCard;
+export type CardDef = TradeCard | OutpostCard | EmbassyCard | ColonyCard | TargetCard | AsteroidCard | PirateCard;
 
-/** Friendship icons on a trade station (every station shows one). */
+/** Friendship icons on a trade station (every station shows one; the embassy card shows its own count). */
 export const STATION_FRIENDSHIP = 1;
 
-const T = (id: number, stack: StackId, name: string, faction: FactionId, item: Item, buy: number | null, sell: number | null, station = true): TradeCard => ({ id, stack, kind: "trade", name, faction, item, buy, sell, station });
-const O = (id: number, stack: StackId, name: string, item: Item | "any", price: number, mode: "both" | "buy" | "sell", times: number, station = true): OutpostCard => ({ id, stack, kind: "outpost", name, faction: "vey", item, price, mode, times, station });
+/** Trade planets use the same price to buy and to sell. */
+const T = (id: number, stack: StackId, name: string, faction: FactionId, item: Item, price: number, station = false): TradeCard => ({ id, stack, kind: "trade", name, faction, item, buy: price, sell: price, station });
+const O = (id: number, stack: StackId, name: string, faction: FactionId, item: Item | "any", price: number, mode: "both" | "buy" | "sell", times: number, station: boolean): OutpostCard => ({ id, stack, kind: "outpost", name, faction, item, price, mode, times, station });
 const C = (id: number, stack: StackId, name: string, resource: Resource, die: number, vp = 1): ColonyCard => ({ id, stack, kind: "colony", name, resource, die, vp });
 const P = (id: number, stack: StackId, name: string, cannons: number, fame: number, damage: PirateDamage): PirateCard => ({ id, stack, kind: "pirate", name, cannons, fame, damage });
 const A = (id: number, stack: StackId, name: string): AsteroidCard => ({ id, stack, kind: "asteroid", name });
 const G = (id: number, stack: StackId, planet: number): TargetCard => ({ id, stack, kind: "target", name: TARGET_PLANETS[planet], planet });
 
-/** All 64 sector cards (ids 0..63) followed by the 2 starting colonies (ids 64, 65). PLACEHOLDER. */
+/** All 64 sector cards (ids 0..63) followed by the 2 starting colonies (ids 64, 65). */
 export const CARDS: readonly CardDef[] = [
-  // ---- starting sectors (36, no symbol) ----
-  T(0, "start", "Ferrox", "verdani", "ore", 3, 2),
-  T(1, "start", "Basalt Gate", "vey", "ore", 4, 3),
-  T(2, "start", "Helion Wells", "verdani", "fuel", 3, 2),
-  T(3, "start", "Pyre Station", "vey", "fuel", 4, 3),
-  T(4, "start", "Graphis", "verdani", "carbon", 3, 2),
-  T(5, "start", "Soot Harbor", "vey", "carbon", 4, 3),
-  T(6, "start", "Orchard Moon", "verdani", "food", 3, 2),
-  T(7, "start", "Granary Ring", "vey", "food", 4, 3),
-  T(8, "start", "Silk Drift", "vey", "goods", 3, 3),
-  T(9, "start", "Curio Market", "vey", "goods", null, 4),
-  T(10, "start", "Lumen Archive", "lumen", "tech", 5, 4),
-  O(11, "start", "Vey Exchange", "any", 3, "sell", 2),
-  O(12, "start", "Supply Depot", "any", 3, "buy", 1),
-  O(13, "start", "Waystation", "any", 3, "both", 1),
-  O(14, "start", "Data Kiosk", "tech", 4, "sell", 1),
-  C(15, "start", "Rustfall", "ore", 1),
-  C(16, "start", "Ironmere", "ore", 3),
-  C(17, "start", "Vapor Reach", "fuel", 2),
-  C(18, "start", "Gaslight", "fuel", 3),
-  C(19, "start", "Charwood", "carbon", 1),
-  C(20, "start", "Cindervale", "carbon", 2),
-  C(21, "start", "Greenhollow", "food", 1),
-  C(22, "start", "Tidebloom", "food", 3),
-  G(23, "start", 0),
-  G(24, "start", 1),
-  G(25, "start", 2),
-  G(26, "start", 3),
-  A(27, "start", "Shard Belt"),
-  A(28, "start", "Drift Field"),
-  A(29, "start", "Rubble Ring"),
-  P(30, "start", "Gutter Rats", 1, 1, "booster"),
-  P(31, "start", "Rust Jackals", 1, 1, "cannon"),
-  P(32, "start", "Scrap Wolves", 2, 1, "module"),
-  P(33, "start", "Void Hounds", 2, 1, "booster"),
-  P(34, "start", "Black Comet", 3, 2, "cannon"),
-  P(35, "start", "Red Maw", 3, 2, "module"),
+  // ---- starting sectors (36, no symbol): 22 trade planets ----
+  T(0, "start", "Brindle", "verdani", "food", 1),
+  T(1, "start", "Sorrel", "verdani", "food", 2),
+  T(2, "start", "Amberleaf", "verdani", "food", 4),
+  T(3, "start", "Orchard Moon", "verdani", "food", 3, true),
+  T(4, "start", "Ferrox", "vey", "ore", 1),
+  T(5, "start", "Cobalt Rise", "vey", "ore", 2),
+  T(6, "start", "Basalt Gate", "vey", "ore", 4),
+  T(7, "start", "Ironmere", "vey", "ore", 3, true),
+  T(8, "start", "Graphis", "vey", "carbon", 1),
+  T(9, "start", "Soot Harbor", "vey", "carbon", 2),
+  T(10, "start", "Prism Hollow", "vey", "carbon", 4),
+  T(11, "start", "Glimmerdeep", "vey", "carbon", 3, true),
+  T(12, "start", "Helion Wells", "vey", "fuel", 1),
+  T(13, "start", "Vapor Reach", "vey", "fuel", 2),
+  T(14, "start", "Pyre Station", "vey", "fuel", 4),
+  T(15, "start", "Flarewind", "vey", "fuel", 3, true),
+  T(16, "start", "Tinker's Rest", "vey", "goods", 1),
+  T(17, "start", "Silk Drift", "vey", "goods", 2),
+  T(18, "start", "Curio Market", "vey", "goods", 4),
+  T(19, "start", "Gilded Spire", "vey", "goods", 5),
+  T(20, "start", "Lantern Bazaar", "vey", "goods", 3, true),
+  T(21, "start", "Lumen Archive", "lumen", "tech", 3),
+  // 4 target planets
+  G(22, "start", 0),
+  G(23, "start", 1),
+  G(24, "start", 2),
+  G(25, "start", 3),
+  // 2 outposts (buy 1 resource for 3, once; no trade station)
+  O(26, "start", "Concord Depot", "orrin", "any", 3, "buy", 1, false),
+  O(27, "start", "Envoy Post", "orrin", "any", 3, "buy", 1, false),
+  // 2 pirates (a loss only ends the flight)
+  P(28, "start", "Gutter Rats", 2, 1, "none"),
+  P(29, "start", "Rust Jackals", 3, 1, "none"),
+  // 6 colony planets
+  C(30, "start", "Rustfall", "ore", 1),
+  C(31, "start", "Anvil Rock", "ore", 2),
+  C(32, "start", "Greenhollow", "food", 1),
+  C(33, "start", "Tidebloom", "food", 3),
+  C(34, "start", "Cindervale", "carbon", 2),
+  C(35, "start", "Gaslight", "fuel", 3),
   // ---- reserve I (7) ----
-  C(36, "I", "Loomworld", "goods", 2),
-  C(37, "I", "Quarry Nine", "ore", 2),
-  C(38, "I", "Ashen Fields", "carbon", 3),
-  T(39, "I", "Harvest Hub", "verdani", "food", 3, 3),
-  O(40, "I", "Pawn Station", "any", 4, "sell", 1),
-  P(41, "I", "Static Fang", 2, 1, "cannon"),
-  A(42, "I", "Ice Scatter"),
+  O(36, "I", "Concord Exchange", "orrin", "any", 3, "buy", 1, true),
+  O(37, "I", "Verdani Grove", "verdani", "tech", 4, "sell", 1, true),
+  P(38, "I", "Scrap Wolves", 2, 1, "none"),
+  P(39, "I", "Void Hounds", 3, 1, "none"),
+  P(40, "I", "Static Fang", 4, 1, "none"),
+  A(41, "I", "Shard Belt"),
+  A(42, "I", "Drift Field"),
   // ---- reserve II (7) ----
-  C(43, "II", "Meadow Prime", "food", 2),
-  C(44, "II", "Flarepoint", "fuel", 1),
-  T(45, "II", "Deepcore", "verdani", "ore", 3, 3),
-  O(46, "II", "Lumen Relay", "tech", 4, "buy", 1),
-  P(47, "II", "Hollow Crown", 3, 2, "booster"),
-  P(48, "II", "Night Lancers", 3, 2, "module"),
-  A(49, "II", "Glass Storm"),
+  O(43, "II", "Lumen Relay", "lumen", "tech", 2, "buy", 1, true),
+  C(44, "II", "Meadow Prime", "food", 2),
+  C(45, "II", "Ashen Fields", "carbon", 3),
+  P(46, "II", "Black Comet", 4, 1, "booster"),
+  P(47, "II", "Hollow Crown", 5, 1, "booster"),
+  A(48, "II", "Rubble Ring"),
+  A(49, "II", "Ice Scatter"),
   // ---- reserve III (7) ----
-  C(50, "III", "Anvil Rock", "ore", 3),
-  C(51, "III", "Weaver's Rest", "goods", 1),
-  T(52, "III", "Coalsky", "vey", "carbon", 2, 2),
-  O(53, "III", "Grand Bazaar", "any", 3, "both", 2),
-  P(54, "III", "Iron Talon", 4, 2, "cannon"),
-  P(55, "III", "Dread Vane", 4, 2, "booster"),
-  A(56, "III", "Cinder Cloud"),
+  O(50, "III", "Vey Exchange", "vey", "any", 3, "sell", 2, true),
+  { id: 51, stack: "III", kind: "embassy", name: "Harmony", faction: "orrin", station: true, friendship: 2 },
+  C(52, "III", "Quarry Nine", "ore", 3),
+  C(53, "III", "Flarepoint", "fuel", 2),
+  P(54, "III", "Night Lancers", 5, 1, "booster"),
+  P(55, "III", "Iron Talon", 6, 2, "booster"),
+  A(56, "III", "Glass Storm"),
   // ---- reserve IV (7) ----
-  C(57, "IV", "Bountiful", "food", 2),
-  C(58, "IV", "Stormwell", "fuel", 3),
-  T(59, "IV", "Gilded Spire", "vey", "goods", null, 5),
-  O(60, "IV", "Brokers' Hall", "any", 4, "sell", 2),
-  P(61, "IV", "Star Reaver", 5, 2, "module"),
-  P(62, "IV", "Ghost Armada", 5, 2, "cannon"),
-  A(63, "IV", "Maelstrom"),
-  // ---- starting colonies (one per seat) ----
-  C(64, "home", "Cinder Reach", "ore", 2),
-  C(65, "home", "Pale Harbor", "ore", 2),
+  P(57, "IV", "Star Reaver", 6, 2, "module"),
+  P(58, "IV", "Ghost Armada", 7, 3, "module"),
+  A(59, "IV", "Cinder Cloud"),
+  A(60, "IV", "Maelstrom"),
+  A(61, "IV", "Ash Veil"),
+  A(62, "IV", "Grinder"),
+  A(63, "IV", "Dead Reach"),
+  // ---- starting colonies (seat 0, seat 1) ----
+  C(64, "home", "Cinder Reach", "fuel", 1),
+  C(65, "home", "Pale Harbor", "carbon", 1),
 ];
 
 /** Number of sector cards (the starting colonies come after them in CARDS). */
@@ -246,26 +249,27 @@ export const STARTING_COLONY: readonly number[] = [64, 65];
 export const RESERVE_ORDER: readonly StackId[] = ["I", "II", "III", "IV"];
 
 // ---------------------------------------------------------------- missions
-export interface Reward { credits?: number; items?: Partial<Record<Item, number>>; vp?: number; friendship?: number; fame?: number }
+/** One-time: credits, items, `choice` resources of the player's choice. Ongoing: vp, friendship, fame. */
+export interface Reward { credits?: number; items?: Partial<Record<Item, number>>; choice?: number; vp?: number; friendship?: number; fame?: number }
 export interface MissionDef { id: number; planet: number; cost: Cost; reward: Reward }
 
-/** Missions 1-15 (PLACEHOLDER). One-time rewards: credits and items. Ongoing: vp, friendship, fame. */
+/** Missions 1-15. Planets: 0 Halcyon, 1 Vesper, 2 Ondra, 3 Kethis. */
 export const MISSIONS: readonly MissionDef[] = [
-  { id: 1, planet: 0, cost: { food: 2 }, reward: { credits: 4, friendship: 1 } },
-  { id: 2, planet: 0, cost: { ore: 1, carbon: 1, tech: 1 }, reward: { vp: 1 } },
-  { id: 3, planet: 0, cost: { goods: 2, credits: 3 }, reward: { fame: 1, items: { tech: 1 } } },
-  { id: 4, planet: 0, cost: { fuel: 2, food: 2, tech: 1 }, reward: { vp: 1, friendship: 1 } },
-  { id: 5, planet: 1, cost: { carbon: 2 }, reward: { credits: 5, fame: 1 } },
-  { id: 6, planet: 1, cost: { tech: 2 }, reward: { vp: 1 } },
-  { id: 7, planet: 1, cost: { ore: 2, fuel: 1 }, reward: { fame: 1, credits: 3 } },
-  { id: 8, planet: 1, cost: { goods: 2, food: 1, tech: 1 }, reward: { vp: 1, fame: 1 } },
-  { id: 9, planet: 2, cost: { fuel: 2 }, reward: { credits: 4, friendship: 1 } },
-  { id: 10, planet: 2, cost: { ore: 1, food: 1, goods: 1 }, reward: { vp: 1 } },
-  { id: 11, planet: 2, cost: { carbon: 2, tech: 1 }, reward: { friendship: 1, fame: 1 } },
-  { id: 12, planet: 2, cost: { credits: 10 }, reward: { vp: 1 } },
-  { id: 13, planet: 3, cost: { ore: 2, tech: 1 }, reward: { credits: 7, fame: 1 } },
-  { id: 14, planet: 3, cost: { food: 2, carbon: 1 }, reward: { vp: 1 } },
-  { id: 15, planet: 3, cost: { fuel: 1, goods: 1, tech: 2 }, reward: { vp: 1, friendship: 1, fame: 1 } },
+  { id: 1, planet: 1, cost: { carbon: 1, credits: 5 }, reward: { vp: 1 } },
+  { id: 2, planet: 3, cost: { fuel: 1, ore: 1, credits: 2 }, reward: { vp: 1 } },
+  { id: 3, planet: 2, cost: { food: 1, credits: 5 }, reward: { vp: 1 } },
+  { id: 4, planet: 1, cost: { fuel: 1, carbon: 1, credits: 2 }, reward: { vp: 1 } },
+  { id: 5, planet: 2, cost: { goods: 2, credits: 2 }, reward: { vp: 1 } },
+  { id: 6, planet: 3, cost: { tech: 2, credits: 2 }, reward: { vp: 1 } },
+  { id: 7, planet: 0, cost: { goods: 1, tech: 1, credits: 2 }, reward: { vp: 1 } },
+  { id: 8, planet: 0, cost: { ore: 1, credits: 5 }, reward: { vp: 1 } },
+  { id: 9, planet: 3, cost: { credits: 7 }, reward: { vp: 1 } },
+  { id: 10, planet: 2, cost: { ore: 2, credits: 2 }, reward: { choice: 1, friendship: 1 } },
+  { id: 11, planet: 1, cost: { food: 2, credits: 2 }, reward: { choice: 1, friendship: 1 } },
+  { id: 12, planet: 0, cost: { carbon: 2, credits: 2 }, reward: { choice: 1, friendship: 1 } },
+  { id: 13, planet: 2, cost: { ore: 2, tech: 1 }, reward: { credits: 7, fame: 1 } },
+  { id: 14, planet: 1, cost: { carbon: 1, tech: 2 }, reward: { credits: 7, fame: 1 } },
+  { id: 15, planet: 0, cost: { food: 2, tech: 1 }, reward: { credits: 7, fame: 1 } },
 ];
 
 /** Special cards (1 VP each), given to the player with the most icons (at least SPECIAL_MIN; ties: nobody). */

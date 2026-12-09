@@ -39,13 +39,13 @@ export function viewFor(state: GameState, seat: number | null): PlayerView {
   if (f) {
     const flyer = state.turn;
     const stack = state.sectors[f.sector];
-    const sensor = MODULE_FX.sensorPeek[state.players[flyer].modules.sensor] ?? 0;
-    const remaining = Math.max(0, f.speed - f.revealed);
-    const peekN = seat === flyer ? Math.min(sensor, remaining, stack.length) : 0;
+    const nav = MODULE_FX.navigationPeek[state.players[flyer].modules.navigation] ?? 0;
+    const peekN = seat === flyer && state.step === "navigate" ? Math.min(nav, stack.length) : 0;
     const peek: number[] = [];
     for (let i = 0; i < peekN; i++) peek.push(stack[stack.length - 1 - i]);
-    // A sensor that could see the pirate before it was drawn (it was the next card) lets the flyer see it too.
-    const showPirate = f.pirate !== null && seat !== null && (seat !== flyer || sensor > 0);
+    if (seat === flyer && state.step !== "navigate") peek.push(...f.planned);
+    // The opponent "reveals" the cards in the real game, so they see a waiting pirate; the flyer does not.
+    const showPirate = f.pirate !== null && seat !== null && seat !== flyer;
     flight = {
       sector: f.sector,
       path: f.path.map((e) => ({ ...e })),
@@ -79,6 +79,7 @@ export function viewFor(state: GameState, seat: number | null): PlayerView {
     seats,
     flight,
     visited: state.visited.slice(),
+    docked: state.docked,
     lastCombat: state.lastCombat ? { ...state.lastCombat } : null,
     friendHolder: friend,
     heroHolder: hero,
