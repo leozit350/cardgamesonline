@@ -18,6 +18,7 @@ rules of popular tabletop card games, with original names and art.
 | [Insurrection](#insurrection-26-players) | 2–6 | Coup |
 | [Quantum Cats](#quantum-cats-25-players) | 2–5 | Cat in the Box |
 | [Ninety-Nine Up](#ninety-nine-up-28-players) | 2–8 | O'NO 99 |
+| [Star Traders](#star-traders-2-players) | 2 | CATAN – Starfarers Duel |
 
 Every game has private rooms with a shareable code, quick play (join a public game and take a
 bot's seat), bot opponents with a choice of difficulty, and a solo mode that runs entirely in the browser.
@@ -208,6 +209,21 @@ quick play with bots, three bot levels and solo mode.
 > Ninety-Nine Up is an unofficial fan recreation of the rules of the card game **O'NO 99**
 > (Mattel). It is not affiliated with or endorsed by its publisher. All art, names and visual
 > design are original.
+
+### Star Traders (2 players)
+
+A two-captain space duel. Each turn the orange die decides which colonies produce and how fast
+your starship flies; then you fly into one of four face-down sectors and reveal cards one by one:
+trade at trade planets and outposts, build trade stations, found colonies, complete missions at
+target planets, and pay or fight the pirates that block your way. Back home you trade at your
+stations and build colony and trade ships, boosters, cannons and six kinds of ship module. Colonies,
+level 2 modules, missions and the Envoy (friendship) and Hero (fame) cards give victory points: the
+first to 10 on their own turn wins. Original deep-space art. Online rooms (public or private),
+quick play against a bot, three bot levels and solo mode.
+
+> Star Traders is an unofficial fan recreation of the rules of the card game **CATAN – Starfarers
+> Duel** (Klaus and Benjamin Teuber, CATAN Studio). It is not affiliated with or endorsed by its
+> publisher. All art, names and visual design are original.
 
 ## Layout
 

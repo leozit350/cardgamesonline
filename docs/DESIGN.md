@@ -584,6 +584,75 @@ Ambiguities resolved for the engine (change them in `game.ts` if the owner decid
   direction in the middle, a short log, my hand at the bottom (tap or keys 1-4; unplayable cards are
   greyed out). Round-over and game-over dialogs.
 
+## Star Traders rules (authoritative for `packages/star-traders-engine`)
+
+Unofficial recreation of the rules of CATAN – Starfarers Duel, 2 players. All names are our own
+(factions Lumen / Verdani / Vey / Orrin, target planets Halcyon / Vesper / Ondra / Kethis, currency
+"credits"). **Every number and card lives in one file: `packages/star-traders-engine/src/data.ts`**
+(cards, missions, modules, build costs, dice, start values). Card numbers and effects follow the
+published card list; only names and art differ.
+
+- Resources ore, fuel, carbon, food, goods (cargo cap 2 each, 3/4 with Cargo Hold L1/L2) and tech
+  (lab cap 4). Start: 22 credits for the starting player, 25 for the other; 1 goods, 1 tech, boosters
+  [1,1], cannons [1,1], one colony ship and one trade ship, one starting colony (Cinder Reach fuel on 1
+  / Pale Harbor carbon on 1, 1 VP each).
+- Setup: each player secretly picks 2 of the 6 modules at level 1 (revealed together).
+- Turn: (1) the orange die (1,1,2,2,3,3) is rolled. Both players' colonies with that number produce
+  (one colony per player; the active player chooses if two useful ones apply). Lab Wing / Fabricator
+  give tech / goods on their numbers. (2) Flight: choose one of 4 sectors (9 cards each). Speed =
+  boosters + die; actions = 2 (Bridge 3/4). Cards are revealed one at a time up to the speed; on each
+  card at most one action (trade, trade station, colony, missions — several missions on one target
+  planet count as one action). Pirates (toll 3 credits) are paid or fought: cannons + blue die vs
+  pirate cannons + blue die, the flyer wins ties; a win takes the pirate (fame) and one resource of
+  choice, a loss ends the flight and may destroy a booster/cannon/module. (3) Trade phase: up to 2
+  trade stations visited, Freight Bay purchases from the opponent, builds, end turn.
+- Trade planets buy and sell their item at one price, as much as fits; outposts trade a fixed number
+  of times. Trade stations cost a trade ship and give 1 friendship; colonies cost a colony ship and
+  give 1 VP. A card taken into a player's area is replaced on the path by the top reserve card.
+- VP: colonies, level 2 modules (one of each module type can be level 2 in the whole game), mission
+  VP, Envoy card (most friendship, at least 3) and Hero card (most fame, at least 3), ties = nobody.
+  10 VP during your own turn wins.
+
+### Star Traders assumptions
+
+1. **Blue die is 1–6** (the real die faces were not available).
+2. **Embassy card ("Harmony", the "Median" planet)** gives 2 friendship icons when a trade station is
+   built there, instead of VP. It cannot be traded with.
+3. Both players get the **same level 1 module set**; level 2 upgrades are one per module type.
+4. **Opponent's colony production** is chosen automatically (the resource they hold least of with
+   room); the active player picks only when two different useful resources are possible.
+5. The **server rolls and reveals** everything; pirate identity is hidden from the flyer (and
+   spectators) until pay/fight is chosen, but the opponent sees it.
+6. **Sector knowledge:** cards that were seen in a sector are shown as a public, unordered "known"
+   set; stack order is never sent. After a flight all flown cards go back, the sector is refilled to
+   9 from the reserve and shuffled.
+7. **Star Charts** (navigation): before the flight the flyer looks at the top 2/3 cards and chooses
+   their order on top or sends them to the bottom (the first listed bottom card goes deepest).
+8. **Freight Bay** price (3 credits) goes to the opponent.
+9. **Mission rewards** of "1 resource of choice" use the same `reward` step as pirate wins.
+10. **Flight auto-ends** when actions run out, or the speed is used up / the stack is empty and the
+    current card offers nothing more.
+11. **Safety valve:** after 300 turns the game ends; more VP wins, then more credits, else a draw.
+
+### Star Traders implementation notes
+
+- Engine `@cgo/star-traders-engine`: `newGame`, `apply(state, seat, action)` (throws `RuleError`),
+  `legalActions`, `isLegal`, `viewFor`, `chooseBotAction(view, level, rng?)`, `botDelayMs`/`ANIM_MS`,
+  plus rule helpers (`quoteTrade`, `buildError`, `missionPayable`, ...) that the UI uses to show prices
+  and greyed-out builds. Steps: `setup → produce → explore → navigate → card/pirate/reward/damage →
+  trade`, then `endTurn`.
+- Bots (easy/normal/hard, all server-side, well under 2 ms): ranked goal list (builds and missions by
+  value/cost), need vector from the top goals, trade utility, sector scoring from the known cards and
+  pirate win probability; hard also infers the possible pirates from public information. Over 300
+  games hard beats normal ~2:1 and normal beats easy ~3:1.
+- Server: `StarRoom` / `StarLobby` (bindings `STAR_ROOM` / `STAR_LOBBY`, migration `v11`) in
+  `apps/worker/src/star-traders/`, routes `/api/star-traders/...` in `routes.ts`, stats key
+  `star-traders`. Smoke: `scripts/smoke-star-traders.mjs` (default port 8795).
+- Web: `apps/web/src/games/star-traders/` (debug hook `window.__st`, CSS scoped `.st`/`st-`). Opponent
+  ship panel, the four sector stacks with known-card dots, the open missions, the flight path (scrolls
+  sideways), the step-specific action panel with a trade box, and my ship panel. On phones the
+  panels stack in one column.
+
 ## Web client (Vite + Preact, GitHub Pages)
 
 - `VITE_SERVER_URL` env var for the worker base URL (default `http://localhost:8787`).
