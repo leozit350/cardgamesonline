@@ -18,6 +18,8 @@ import type { QuantumLobby } from "./quantum-cats/lobby";
 import type { QuantumRoom } from "./quantum-cats/room";
 import type { NinetyNineLobby } from "./ninety-nine-up/lobby";
 import type { NinetyNineRoom } from "./ninety-nine-up/room";
+import type { StarLobby } from "./star-traders/lobby";
+import type { StarRoom } from "./star-traders/room";
 
 export interface Env {
   ROOM: DurableObjectNamespace<Room>;
@@ -40,6 +42,8 @@ export interface Env {
   QUANTUM_LOBBY: DurableObjectNamespace<QuantumLobby>;
   NN_ROOM: DurableObjectNamespace<NinetyNineRoom>;
   NN_LOBBY: DurableObjectNamespace<NinetyNineLobby>;
+  STAR_ROOM: DurableObjectNamespace<StarRoom>;
+  STAR_LOBBY: DurableObjectNamespace<StarLobby>;
   ALLOWED_ORIGINS?: string;
   /** Optional test overrides (milliseconds, as strings). */
   TAKEOVER_MS?: string;
