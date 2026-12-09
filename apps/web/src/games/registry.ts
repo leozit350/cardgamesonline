@@ -18,6 +18,8 @@ import { MAX_PLAYERS as QC_MAX, MIN_PLAYERS as QC_MIN } from "@cgo/quantum-cats-
 import { Thumb as QuantumCatsThumb } from "./quantum-cats/Thumb";
 import { MAX_PLAYERS as NN_MAX, MIN_PLAYERS as NN_MIN } from "@cgo/ninety-nine-up-engine";
 import { Thumb as NinetyNineThumb } from "./ninety-nine-up/Thumb";
+import { MAX_PLAYERS as ST_MAX, MIN_PLAYERS as ST_MIN } from "@cgo/star-traders-engine";
+import { Thumb as StarTradersThumb } from "./star-traders/Thumb";
 import { Thumb as PickAndPlayThumb } from "./pick-and-play/Thumb";
 
 /** All games shown in the hub, in display order. A new game = its folder under games/ + one entry here. */
@@ -131,6 +133,17 @@ export const GAMES: GameEntry[] = [
     Thumb: NinetyNineThumb,
     statsKey: "ninety-nine-up",
     load: () => import("./ninety-nine-up"),
+  },
+  {
+    id: "star-traders",
+    name: "Star Traders",
+    tagline: "A two-captain space duel: fly through sectors, trade, found colonies, fight pirates and race to 10 victory points.",
+    credit: "An unofficial fan recreation of the card game CATAN – Starfarers Duel (Klaus and Benjamin Teuber, CATAN Studio). Not affiliated.",
+    players: ST_MIN === ST_MAX ? `${ST_MAX} players` : `${ST_MIN}–${ST_MAX} players`,
+    route: "#/star-traders",
+    Thumb: StarTradersThumb,
+    statsKey: "star-traders",
+    load: () => import("./star-traders"),
   },
 ];
 
